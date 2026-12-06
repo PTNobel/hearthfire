@@ -384,3 +384,40 @@ test('converted Crew members share traits, descriptions, and relationships with 
     await crewCard.screenshot({ path: testInfo.outputPath(`crew-npc-${width}.png`) });
   }
 });
+
+test('section arrangements persist for this browser and reset to book order', async ({ page, browser }) => {
+  const visit = async (sheet: typeof page) => {
+    await sheet.addInitScript((gameId) => localStorage.setItem('hearthfire:session-game-id', gameId), id);
+    await sheet.goto('/game/heavy');
+  };
+  const headings = (sheet: typeof page) => sheet.getByRole('heading', { level: 3, name: /^(Stats|Background)\b/ });
+  await visit(page);
+  await expect(headings(page)).toHaveText([/^Stats/, /^Background/]);
+  await page.getByRole('button', { name: 'Arrange sections' }).click();
+  await page.getByRole('button', { name: 'Move Background up' }).press('Enter');
+  await expect(page.getByRole('button', { name: 'Move Background down' })).toBeFocused();
+  await expect(headings(page)).toHaveText([/^Background/, /^Stats/]);
+
+  await page.getByRole('tab', { name: 'Inventory' }).click();
+  await page.getByRole('button', { name: 'Move Prosperity up' }).click();
+  await page.getByRole('button', { name: 'Done arranging' }).click();
+  await page.reload();
+  const gear = page.getByRole('heading', { level: 3, name: /^(Small items|Prosperity)\b/ });
+  await expect(gear).toHaveText([/^Prosperity/, /^Small items/]);
+  await page.getByRole('tab', { name: 'PC Playbook' }).click();
+  await expect(headings(page)).toHaveText([/^Background/, /^Stats/]);
+
+  const other = await browser.newPage();
+  try {
+    await visit(other);
+    await expect(headings(other)).toHaveText([/^Stats/, /^Background/]);
+  } finally { await other.close(); }
+
+  await page.getByRole('button', { name: 'Arrange sections' }).click();
+  await page.getByRole('button', { name: 'Reset layout' }).click();
+  await expect(headings(page)).toHaveText([/^Stats/, /^Background/]);
+  await page.getByRole('tab', { name: 'Inventory' }).click();
+  await expect(gear).toHaveText([/^Small items/, /^Prosperity/]);
+  await page.getByRole('tab', { name: 'Arcana' }).click();
+  await expect(page.getByRole('button', { name: 'Done arranging' })).toBeHidden();
+});

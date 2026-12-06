@@ -2,6 +2,7 @@ import { useMemo, useCallback } from 'react';
 import { useLatest } from '@/hooks/useLatest';
 import { useCharacterField } from '@/hooks/useCharacterField';
 import { Divider, PlaybookColumns } from '@/components/ui';
+import { ArrangeableColumn } from '@/components/playbook/ArrangeableColumn';
 import { PlaybookSection } from '@/components/playbook/PlaybookSection';
 import type { PlaybookSectionProps } from '@/types';
 import { computeTotalLoad, getShieldWeight } from './inventoryData';
@@ -102,7 +103,8 @@ export const Inventory = ({ data, prosperity, onSave, showProsperity = true }: I
           <OtherThingsField value={data?.inventoryOtherThings ?? ''} onSave={onSave} />
         </PlaybookSection>
       }
-      right={<>
+      right={<ArrangeableColumn id="inventory-right" items={[
+        { key: 'small-items', label: 'Small items', node:
         <SmallInventorySection
           smallChecked={smallChecked}
           undefinedSmall={undefinedSmall}
@@ -110,10 +112,9 @@ export const Inventory = ({ data, prosperity, onSave, showProsperity = true }: I
           onSmallChecked={handleSmallChecked}
           onUndefinedChange={handleUndefinedSmall}
           onSaveSmallCustom={handleSaveSmallCustom}
-        />
-
-        {showProsperity && <ProsperitySection prosperity={prosperity} />}
-      </>}
+        /> },
+        ...(showProsperity ? [{ key: 'prosperity', label: 'Prosperity', node: <ProsperitySection prosperity={prosperity} /> }] : []),
+      ]} />}
     />
   );
 };

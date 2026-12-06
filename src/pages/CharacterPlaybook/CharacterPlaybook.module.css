@@ -22,3 +22,13 @@
   gap: var(--spacing-4);
   padding: var(--spacing-16) var(--spacing-4);
 }
+
+.arrange {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-2);
+}
+
+.srOnly {
+  composes: srOnly from '@/components/ui/field.module.css';
+}
