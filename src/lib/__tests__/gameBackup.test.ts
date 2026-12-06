@@ -324,7 +324,7 @@ describe('readImportFile — success', () => {
   });
 
   it('reports zero counts and no steading for a bare game', () => {
-    const check = readImportFile(JSON.stringify(envelopeFor({ name: 'Empty' })));
+    const check = readImportFile(JSON.stringify(envelopeFor(gameDoc({ name: 'Empty', characters: [] }))));
 
     expect(check.ok).toBe(true);
     if (!check.ok) return;
@@ -333,16 +333,11 @@ describe('readImportFile — success', () => {
     expect(check.summary.hasSteading).toBe(false);
   });
 
-  it('does not count malformed characters or rolls the parser drops', () => {
-    const check = readImportFile(JSON.stringify(envelopeFor(gameDoc({
-      characters: [character('char-1', 'Alder'), { id: 'c2', name: 'No playbook' }],
-      diceRolls: [roll('r1'), { id: 'r2' }],
-    }))));
-
-    expect(check.ok).toBe(true);
-    if (!check.ok) return;
-    expect(check.summary.characters).toBe(1);
-    expect(check.summary.rolls).toBe(1);
+  it('names the malformed character or roll before restore', () => {
+    const check = (overrides: Record<string, unknown>) => readImportFile(JSON.stringify(envelopeFor(gameDoc(overrides))));
+    expect(check({ characters: [character('c1', 'Alder'), { id: 'c2' }] })).toMatchObject({ ok: false, error: expect.stringContaining('character 2') });
+    expect(check({ diceRolls: [roll('r1'), { id: 'r2' }] })).toMatchObject({ ok: false, error: expect.stringContaining('roll 2') });
+    expect(check({ diceRolls: [roll('r1'), roll('r1')] })).toMatchObject({ ok: false, error: expect.stringContaining('duplicate ID') });
   });
 
   it('carries the raw game through untouched, including unknown fields', () => {

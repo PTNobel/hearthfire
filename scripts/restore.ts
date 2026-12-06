@@ -3,6 +3,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import * as path from 'path';
 import * as fs from 'fs';
 import { randomUUID } from 'node:crypto';
+import { restoreProblem } from '@/lib/restoreValidation';
 import { EXPORT_FORMAT, EXPORT_VERSION } from '@/lib/gameBackupFormat';
 
 const serviceKeyPath = path.resolve(process.env.GOOGLE_APPLICATION_CREDENTIALS ?? '');
@@ -92,6 +93,10 @@ const restore = async () => {
 
   const data = normalize(JSON.parse(fs.readFileSync(backupPath, 'utf8')) as Record<string, unknown>);
   const ids = Object.keys(data);
+  for (const id of ids) {
+    const problem = restoreProblem(data[id]);
+    if (problem) throw new Error(`Cannot restore ${id}: ${problem}`);
+  }
   console.log(`Found ${ids.length} documents in backup.\n`);
 
   const done = WRITE ? loadCheckpoint() : new Set<string>();

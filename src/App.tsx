@@ -1,4 +1,5 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useRef } from "react";
+import { LastPageContext } from '@/hooks/usePageFocus';
 import { Routes, Route, useLocation } from "react-router-dom";
 import { ToastProvider, SaveStatusProvider, ErrorBoundary } from "@/components/app";
 import { Spinner } from "@/components/ui";
@@ -61,7 +62,9 @@ export const App = () => {
   // Key the boundary to the route path so a render error on one page clears
   // when the user navigates elsewhere, instead of blanking the app until reload.
   const { pathname } = useLocation();
+  const lastPage = useRef(pathname);
   return (
+  <LastPageContext.Provider value={lastPage}>
   <ToastProvider>
     <SaveStatusProvider>
     <ErrorBoundary resetKey={pathname}>
@@ -87,5 +90,6 @@ export const App = () => {
     </ErrorBoundary>
     </SaveStatusProvider>
   </ToastProvider>
+  </LastPageContext.Provider>
   );
 };

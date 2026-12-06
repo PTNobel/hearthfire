@@ -205,6 +205,7 @@ export const PageHeader = (props: Props) => {
             <Input
               ref={inputRef as React.Ref<HTMLInputElement>}
               className={styles.titleInput}
+              maxLength={100}
               value={value}
               readOnly={saving}
               onChange={handleChange}

@@ -2,7 +2,7 @@ import clsx from 'clsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Text } from '@/components/ui';
 import type { RollBand, RollStat } from '@/types';
-import { bandFor, remodeRoll, rollAction, type RollMode, type RollResult } from '@/lib/rollDice';
+import { bandFor, effectiveMode, remodeRoll, rollAction, type RollMode, type RollResult } from '@/lib/rollDice';
 import { generateId } from '@/lib/id';
 import { BURN_BRIGHTLY_COST } from '@/lib/burnBrightly';
 import { useCharacterRollOptional } from './CharacterRollContext';
@@ -39,7 +39,7 @@ interface RollAffordanceProps {
   stat: RollStat;
   bands: RollBand[];
   mod: number;
-  // A marked debility on this stat's group pre-selects Disadvantage (still user-overridable).
+  // This stat's marked debility supplies disadvantage in addition to the player's choice.
   debilityDisadvantage: boolean;
   // Set when the move rolls against something the sheet can't read (+Favor, +Fortunes, +STAT, …). The
   // roll starts at 0 and the player dials the value in on the adjustment stepper.
@@ -93,7 +93,9 @@ export const RollAffordance = ({
   const activeResource = isMultiStat && selectedStat ? selectedStat.resource : initialResource;
 
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<RollMode>(initialDebilityDis ? 'dis' : 'normal');
+  const [chosen, setChosen] = useState<RollMode>('normal');
+  const activeDebility = isMultiStat && selectedStat ? selectedStat.debilityDisadvantage : initialDebilityDis;
+  const mode = effectiveMode(chosen, activeDebility);
   const [result, setResult] = useState<RollResult | null>(null);
   const [tumbling, setTumbling] = useState(false);
   const [adjust, setAdjust] = useState(0);
@@ -151,8 +153,8 @@ export const RollAffordance = ({
   const handleStatClick = useCallback(
     (option: StatOption) => {
       setSelectedStat(option);
-      const newMode = option.debilityDisadvantage ? 'dis' : 'normal';
-      setMode(newMode);
+      const newMode = effectiveMode('normal', option.debilityDisadvantage);
+      setChosen('normal');
       setResult(null);
       spare.current = null;
       if (!open) setOpen(true);
@@ -163,15 +165,16 @@ export const RollAffordance = ({
 
   const handleMode = useCallback(
     (next: RollMode) => {
-      if (next === mode) return;
-      setMode(next);
-      if (!result) return;
-      const remoded = remodeRoll(result, next, spare.current);
+      if (next === chosen) return;
+      setChosen(next);
+      const nextMode = effectiveMode(next, activeDebility);
+      if (!result || nextMode === result.mode) return;
+      const remoded = remodeRoll(result, nextMode, spare.current);
       spare.current = remoded.dice[2] ?? result.dice[2] ?? spare.current;
       setResult(remoded);
       report(remoded, activeStat, activeResource, burned);
     },
-    [mode, result, report, activeStat, activeResource, burned],
+    [chosen, activeDebility, result, report, activeStat, activeResource, burned],
   );
 
   const handleAdjust = useCallback(
@@ -260,8 +263,8 @@ export const RollAffordance = ({
             <button
               key={m.value}
               type="button"
-              className={clsx(styles.modeButton, mode === m.value && styles.modeButtonActive)}
-              aria-pressed={mode === m.value}
+              className={clsx(styles.modeButton, chosen === m.value && styles.modeButtonActive)}
+              aria-pressed={chosen === m.value}
               aria-label={m.value === 'normal' ? m.title : undefined}
               title={m.title}
               disabled={paying}
@@ -272,6 +275,11 @@ export const RollAffordance = ({
           ))}
         </div>
 
+        {activeDebility && (
+          <Text as="span" size="xs" color="muted">
+            {chosen === 'adv' ? 'Advantage cancels your debility.' : 'Your debility gives you disadvantage.'}
+          </Text>
+        )}
         <div className={styles.adjust} role="group" aria-label="Roll modifier">
           <Button
             variant="ghost"

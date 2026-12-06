@@ -1,3 +1,4 @@
+import { RANGER_MOVES, LOYAL_TO_THE_END } from '../moves/ranger';
 import { describe, it, expect } from 'vitest';
 import { parseMoveRoll } from '../parseMoveRoll';
 import type { MoveDefinition } from '@/types';
@@ -222,4 +223,9 @@ describe('parseMoveRoll', () => {
     expect(result).toHaveLength(1);
     expect(result?.[0]?.stat).toBe('STR');
   });
+});
+
+it('distinguishes the companion death roll from a passive +2 upgrade', () => {
+  expect(parseMoveRoll(LOYAL_TO_THE_END)?.[0].stat).toBe('nothing');
+  expect(parseMoveRoll(RANGER_MOVES.find((m) => m.id === 'ranger-beast-of-legend')!)).toBeNull();
 });

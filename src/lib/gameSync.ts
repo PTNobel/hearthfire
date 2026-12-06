@@ -1,4 +1,4 @@
-import { doc, getDocFromServer, onSnapshot, runTransaction, type Transaction, type DocumentReference } from 'firebase/firestore';
+import { doc, onSnapshot, runTransaction, type Transaction, type DocumentReference } from 'firebase/firestore';
 import { db } from './firebase';
 import { GAMES_COLLECTION, INVALID_WRITE_MESSAGE } from './constants';
 import { BURN_BRIGHTLY_COST, requireBurnBrightly } from './burnBrightly';
@@ -58,7 +58,8 @@ const runGameTransaction = async <T>(ref: DocumentReference, apply: (tx: Transac
       return await runTransaction(db, (tx) => apply(tx, (raw) => { revision = nextSyncMetadata(raw).revision - 1; }));
     } catch (error) {
       if (!isPlainObject(error) || error.code !== 'permission-denied' || revision === undefined) throw error;
-      const fresh = await getDocFromServer(ref);
+      // A snapshot listener can still hold the revision from before the racing commit.
+      const fresh = await runTransaction(db, (tx) => tx.get(ref));
       if (!fresh.exists() || nextSyncMetadata(fresh.data()).revision - 1 <= revision) throw error;
       if (attempt >= 4) throw Object.assign(new Error('Game changed repeatedly. Retry shortly.'), { code: 'aborted' });
     }
@@ -188,6 +189,10 @@ export class GameSync {
     if (this.volatile.length) { event.preventDefault(); event.returnValue = ""; }
   };
 
+  private beforeBuildReload = (event: Event) => {
+    if (this.volatile.length || this.state.storageError) event.preventDefault();
+  };
+
   private online = () => { void this.retry(); };
   private flush = () => { this.schedule(0); };
   private storage = (event: StorageEvent) => { if (event.key === 'hearthfire:drafts-changed') void this.reload(); };
@@ -218,6 +223,7 @@ export class GameSync {
         } catch { /* Storage events provide the fallback. */ }
       }
       window.addEventListener('beforeunload', this.beforeUnload);
+      window.addEventListener('hearthfire:before-build-reload', this.beforeBuildReload);
       window.addEventListener('online', this.online);
       window.addEventListener('storage', this.storage);
       window.addEventListener('pagehide', this.flush);
@@ -234,7 +240,10 @@ export class GameSync {
     this.channel?.close(); this.channel = undefined;
     clearTimeout(this.timer);
     clearTimeout(this.retryTimer); this.retryTimer = undefined;
-    if (!this.volatile.length) window.removeEventListener('beforeunload', this.beforeUnload);
+    if (!this.volatile.length) {
+      window.removeEventListener('beforeunload', this.beforeUnload);
+      window.removeEventListener('hearthfire:before-build-reload', this.beforeBuildReload);
+    }
     window.removeEventListener('online', this.online);
     window.removeEventListener('storage', this.storage);
     window.removeEventListener('pagehide', this.flush);

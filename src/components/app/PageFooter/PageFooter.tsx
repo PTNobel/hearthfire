@@ -38,7 +38,7 @@ export const PageFooter = () => (
     {" · "}
     <a
       className={styles.link}
-      href="https://github.com/gvorbeck/hearthfire"
+      href="https://github.com/PTNobel/hearthfire"
       target="_blank"
       rel="noreferrer"
     >

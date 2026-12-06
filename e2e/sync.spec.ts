@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { test, expect, chromium } from '@playwright/test';
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
@@ -23,6 +24,33 @@ test.beforeEach(async () => {
   });
 });
 test.afterAll(async () => { await env.cleanup(); });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`accessibility on the home and game pages in ${theme} mode`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+    await page.addInitScript((gameId) => localStorage.setItem('hearthfire:session-game-id', gameId), id);
+    for (const route of ['/', '/game', '/game/heavy', '/game/gm', '/game/steading', '/game/inventory', '/missing']) {
+      await page.goto(route);
+      await expect(page.locator('main#main-content')).toBeVisible();
+      if (['/game/heavy', '/game/gm', '/game/steading'].includes(route)) {
+        await expect(page.getByRole('toolbar', { name: 'Formatting' }).first()).toBeVisible();
+      }
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect.soft(violations.map((v) => [v.id, v.nodes.map((n) => n.target)]), route).toEqual([]);
+    }
+  });
+}
+
+test('keyboard navigation focuses the next loaded playbook', async ({ page }) => {
+  await page.addInitScript((gameId) => localStorage.setItem('hearthfire:session-game-id', gameId), id);
+  await page.goto('/game');
+  const character = page.locator('a[href="/game/heavy"]').first();
+  await character.focus();
+  await character.press('Enter');
+  await expect(page).toHaveURL(/\/game\/heavy(?:#.*)?$/);
+  await expect(page.locator('main#main-content')).toBeFocused();
+});
 
 test('latest offline typing survives a complete browser restart and syncs once reconnected', async ({ browserName }, testInfo) => {
   test.skip(browserName !== 'chromium', 'Persistent-profile recovery runs in Chromium.');

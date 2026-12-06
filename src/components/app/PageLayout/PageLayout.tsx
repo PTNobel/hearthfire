@@ -1,3 +1,4 @@
+import { usePageFocus } from '@/hooks/usePageFocus';
 import { PageFooter } from '@/components/app/PageFooter/PageFooter';
 import { PageHeader } from '@/components/app/PageHeader/PageHeader';
 import type { GameNav } from '@/components/app/PageHeader/gameNav';
@@ -62,6 +63,7 @@ type FullProps = {
 type Props = SimpleProps | FullProps;
 
 export const PageLayout = (props: Props) => {
+  usePageFocus();
   const { simple, children } = props;
 
   return (

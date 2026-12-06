@@ -52,9 +52,15 @@ describe('RollAffordance advantage / disadvantage', () => {
     expect(screen.queryByText('7-9')).not.toBeInTheDocument();
   });
 
-  it('pre-selects disadvantage when the stat carries a marked debility', () => {
-    render(<RollAffordance stat="WIS" bands={BANDS} mod={0} debilityDisadvantage />);
-    expect(screen.getByRole('button', { name: 'Dis' })).toHaveAttribute('aria-pressed', 'true');
+  it('cancels debility disadvantage with advantage on the same roll', async () => {
+    seedDice([2, 5, 1]);
+    const onRoll = vi.fn();
+    render(<RollAffordance stat="WIS" bands={BANDS} mod={0} debilityDisadvantage onRoll={onRoll} />);
+    await userEvent.click(screen.getByLabelText('Roll +WIS'));
+    const first = onRoll.mock.lastCall![0];
+    expect(first).toMatchObject({ mode: 'dis', total: 3 });
+    await userEvent.click(screen.getByRole('button', { name: 'Adv' }));
+    expect(onRoll.mock.lastCall![0]).toMatchObject({ rollId: first.rollId, mode: 'normal', total: 7, dice: [2, 5] });
   });
 
   // The heart of the issue: choosing advantage after the dice land must keep those dice.

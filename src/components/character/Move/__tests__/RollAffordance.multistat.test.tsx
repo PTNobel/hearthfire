@@ -128,7 +128,7 @@ describe('RollAffordance multi-stat picker', () => {
     expect(screen.getByRole('button', { name: 'Dis' })).toHaveAttribute('aria-pressed', 'false');
 
     await user.click(screen.getByLabelText('Roll +CON'));
-    expect(screen.getByRole('button', { name: 'Dis' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Your debility gives you disadvantage.')).toBeInTheDocument();
   });
 
   it('resets mode to normal when switching to a non-debilitated stat', async () => {
@@ -145,7 +145,7 @@ describe('RollAffordance multi-stat picker', () => {
     );
 
     await user.click(screen.getByLabelText('Roll +CON'));
-    expect(screen.getByRole('button', { name: 'Dis' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Your debility gives you disadvantage.')).toBeInTheDocument();
 
     await user.click(screen.getByLabelText('Roll +STR'));
     expect(screen.getByLabelText('Normal — 2 dice')).toHaveAttribute('aria-pressed', 'true');
