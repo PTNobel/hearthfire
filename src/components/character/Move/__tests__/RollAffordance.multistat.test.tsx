@@ -111,6 +111,19 @@ describe('RollAffordance multi-stat picker', () => {
     expect(screen.getByLabelText('Roll +STR')).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('keeps the chosen advantage and applies each selected stat’s debility', async () => {
+    const onRoll = vi.fn();
+    const user = userEvent.setup();
+    render(<RollAffordance stat="STR" bands={BANDS} mod={2} debilityDisadvantage={false}
+      statOptions={OPTIONS} onRoll={onRoll} />);
+
+    await user.click(screen.getByRole('button', { name: 'Adv' }));
+    for (const [stat, mode] of [['DEX', 'adv'], ['CON', 'normal'], ['STR', 'adv']]) {
+      await user.click(screen.getByLabelText(`Roll +${stat}`));
+      expect(onRoll).toHaveBeenLastCalledWith(expect.objectContaining({ stat, mode }));
+    }
+  });
+
   it('auto-sets disadvantage when switching to a debilitated stat', async () => {
     fixDice();
     const user = userEvent.setup();

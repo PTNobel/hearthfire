@@ -153,14 +153,13 @@ export const RollAffordance = ({
   const handleStatClick = useCallback(
     (option: StatOption) => {
       setSelectedStat(option);
-      const newMode = effectiveMode('normal', option.debilityDisadvantage);
-      setChosen('normal');
+      const newMode = effectiveMode(chosen, option.debilityDisadvantage);
       setResult(null);
       spare.current = null;
       if (!open) setOpen(true);
       doRoll(newMode, option.mod, option.stat, option.resource);
     },
-    [open, doRoll],
+    [chosen, open, doRoll],
   );
 
   const handleMode = useCallback(

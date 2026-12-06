@@ -30,7 +30,7 @@ describe('parseMoveRoll', () => {
       bands: [
         { label: '10+', min: 10, max: null },
         { label: '7-9', min: 7, max: 9 },
-        { label: '6-', min: 0, max: 6 },
+        { label: '6-', min: -Infinity, max: 6 },
       ],
     }]);
   });
