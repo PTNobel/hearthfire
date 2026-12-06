@@ -41,7 +41,7 @@ A digital companion for [Stonetop](https://www.kickstarter.com/projects/19561016
 ### Installation
 
 ```bash
-git clone git@github.com:gvorbeck/hearthfire.git
+git clone git@github.com:PTNobel/hearthfire.git
 cd hearthfire
 npm install
 ```
@@ -71,6 +71,10 @@ npm run dev
 ```
 
 Starts a Vite dev server at `http://localhost:5173`.
+
+### Compare administrative backups
+
+Run `npm run compare-backups -- before.json after.json` on two files from `npm run backup`. It lists added, removed and changed game IDs. Exit status is 0 for identical backups, 1 for differences and 2 for invalid input.
 
 ### Testing
 

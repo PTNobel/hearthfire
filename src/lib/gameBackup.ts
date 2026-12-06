@@ -4,6 +4,7 @@ import { changeQueue, type DraftQueue } from '@/lib/syncStorage';
 import { db } from '@/lib/firebase';
 import { GAMES_COLLECTION } from '@/lib/constants';
 import { slugifyGameId } from '@/lib/game';
+import { restoreProblem } from './restoreValidation';
 import { parseGameSession } from '@/lib/gameParsing';
 import { isNumber, isPlainObject, isString } from '@/lib/typeGuards';
 import { EXPORT_FORMAT, EXPORT_VERSION } from '@/lib/gameBackupFormat';
@@ -186,6 +187,8 @@ export const readImportFile = (text: string): ImportCheck => {
 
   // Doubles as a smoke test and as the source of the confirm dialog's counts: if the app's
   // own parser can't read the payload, importing it would produce a game that won't load.
+  const problem = restoreProblem(game);
+  if (problem) return { ok: false, error: problem };
   let summary: ImportSummary;
   try {
     const parsed = parseGameSession(game, isString(raw.gameId) ? raw.gameId : '');

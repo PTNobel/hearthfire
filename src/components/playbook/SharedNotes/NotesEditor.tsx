@@ -32,10 +32,10 @@ const TOOLS: Tool[] = [
   { id: 'bold', label: 'Bold', glyph: 'B', glyphClass: styles.glyphBold, isActive: (e) => e.isActive('bold'), run: (e) => e.chain().focus().toggleBold().run() },
   { id: 'italic', label: 'Italic', glyph: 'I', glyphClass: styles.glyphItalic, isActive: (e) => e.isActive('italic'), run: (e) => e.chain().focus().toggleItalic().run() },
   { id: 'underline', label: 'Underline', glyph: 'U', glyphClass: styles.glyphUnderline, isActive: (e) => e.isActive('underline'), run: (e) => e.chain().focus().toggleUnderline().run() },
-  { id: 'heading-2', label: 'Heading', glyph: 'H2', isActive: (e) => e.isActive('heading', { level: 2 }), run: (e) => e.chain().focus().toggleHeading({ level: 2 }).run() },
-  { id: 'heading-3', label: 'Subheading', glyph: 'H3', isActive: (e) => e.isActive('heading', { level: 3 }), run: (e) => e.chain().focus().toggleHeading({ level: 3 }).run() },
+  { id: 'heading-2', label: 'H2 heading', glyph: 'H2', isActive: (e) => e.isActive('heading', { level: 2 }), run: (e) => e.chain().focus().toggleHeading({ level: 2 }).run() },
+  { id: 'heading-3', label: 'H3 subheading', glyph: 'H3', isActive: (e) => e.isActive('heading', { level: 3 }), run: (e) => e.chain().focus().toggleHeading({ level: 3 }).run() },
   { id: 'bullet-list', label: 'Bulleted list', glyph: '•', isActive: (e) => e.isActive('bulletList'), run: (e) => e.chain().focus().toggleBulletList().run() },
-  { id: 'ordered-list', label: 'Numbered list', glyph: '1.', isActive: (e) => e.isActive('orderedList'), run: (e) => e.chain().focus().toggleOrderedList().run() },
+  { id: 'ordered-list', label: '1. Numbered list', glyph: '1.', isActive: (e) => e.isActive('orderedList'), run: (e) => e.chain().focus().toggleOrderedList().run() },
   { id: 'blockquote', label: 'Quote', glyph: '“', isActive: (e) => e.isActive('blockquote'), run: (e) => e.chain().focus().toggleBlockquote().run() },
   { id: 'divider', label: 'Divider', glyph: '—', run: (e) => e.chain().focus().setHorizontalRule().run() },
 ];

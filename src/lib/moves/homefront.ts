@@ -193,7 +193,7 @@ export const HOMEFRONT_MOVES: MoveDefinition[] = ([
         text: 'Then, roll +Fortunes: on a 10+, the winter is relatively mild, and each player can name a local NPC with whom their relationship improves at least a little (work together to figure out how); on a 7-9, the steading must consume additional Surplus equal to 1d4+Population before winter ends or suffer the consequences as above; on a 6-, as a 7-9, but also threats abound (and don\'t mark XP). Whatever the result, reset Fortunes to +1 (or +0 if the steading is malcontent).',
       },
     ],
-    citation: 'Book 1, p. 84, 516',
+    citation: 'Book 1, p. 84, 508, 516',
   },
   {
     id: 'trade-and-barter',

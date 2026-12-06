@@ -31,6 +31,8 @@ const TRAILING_DICE = /^(.*?(?:^|[+-]))(\d*)d(\d+)$/;
 const TRAILING_MOD = /([+-])(\d+)$/;
 
 // Fold one die-button press into the notation field.
+const MAX_NOTATION_LENGTH = 500;
+
 const withDie = (notation: string, sides: number): string => {
   const text = notation.trim();
   if (!text) return `d${sides}`;
@@ -135,12 +137,18 @@ export const DiceRoller = ({ rollerId, rollerName, onRoll, rolls = [] }: DiceRol
   }, []);
 
   const handleDie = useCallback((sides: number) => {
-    setNotation((n) => withDie(n, sides));
+    setNotation((n) => {
+      const next = withDie(n, sides);
+      return next.length <= MAX_NOTATION_LENGTH ? next : n;
+    });
     setError(undefined);
   }, []);
 
   const handleModifier = useCallback((delta: number) => {
-    setNotation((n) => withModifier(n, delta));
+    setNotation((n) => {
+      const next = withModifier(n, delta);
+      return next.length <= MAX_NOTATION_LENGTH ? next : n;
+    });
     setError(undefined);
   }, []);
 
@@ -175,6 +183,7 @@ export const DiceRoller = ({ rollerId, rollerName, onRoll, rolls = [] }: DiceRol
         <form className={styles.form} onSubmit={handleSubmit}>
           <Input
             ref={inputRef}
+            maxLength={MAX_NOTATION_LENGTH}
             label="Dice notation"
             note="e.g. 2d6+1, 4d6kh3, d20"
             value={notation}

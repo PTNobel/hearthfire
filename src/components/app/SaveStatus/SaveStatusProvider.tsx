@@ -1,4 +1,5 @@
-import { useState, useRef, useCallback, useMemo, type ReactNode } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, type ReactNode } from 'react';
+import { recoverStaleBuild } from '@/lib/staleBuild';
 import {
   SaveStatusContext,
   SaveStatusActionsContext,
@@ -27,6 +28,18 @@ export const SaveStatusProvider = ({ children }: { children: ReactNode }) => {
   const batchFailedRef = useRef(false);
   const draftsRef = useRef(new Set<string>());
   const [pendingEdits, setPendingEdits] = useState(0);
+
+  useEffect(() => {
+    const recover = (event: Event) => {
+      const reloaded = recoverStaleBuild(() =>
+        !activeRef.current && !batchFailedRef.current && !draftsRef.current.size &&
+        !document.activeElement?.matches('input, textarea, [contenteditable="true"]') &&
+        window.dispatchEvent(new Event('hearthfire:before-build-reload', { cancelable: true })));
+      if (reloaded) event.preventDefault();
+    };
+    window.addEventListener('vite:preloadError', recover);
+    return () => window.removeEventListener('vite:preloadError', recover);
+  }, []);
 
   const reportDraft = useCallback((id: string, pending: boolean) => {
     if (pending) draftsRef.current.add(id);

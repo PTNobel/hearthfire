@@ -188,6 +188,10 @@ export class GameSync {
     if (this.volatile.length) { event.preventDefault(); event.returnValue = ""; }
   };
 
+  private beforeBuildReload = (event: Event) => {
+    if (this.volatile.length || this.state.storageError) event.preventDefault();
+  };
+
   private online = () => { void this.retry(); };
   private flush = () => { this.schedule(0); };
   private storage = (event: StorageEvent) => { if (event.key === 'hearthfire:drafts-changed') void this.reload(); };
@@ -218,6 +222,7 @@ export class GameSync {
         } catch { /* Storage events provide the fallback. */ }
       }
       window.addEventListener('beforeunload', this.beforeUnload);
+      window.addEventListener('hearthfire:before-build-reload', this.beforeBuildReload);
       window.addEventListener('online', this.online);
       window.addEventListener('storage', this.storage);
       window.addEventListener('pagehide', this.flush);
@@ -234,7 +239,10 @@ export class GameSync {
     this.channel?.close(); this.channel = undefined;
     clearTimeout(this.timer);
     clearTimeout(this.retryTimer); this.retryTimer = undefined;
-    if (!this.volatile.length) window.removeEventListener('beforeunload', this.beforeUnload);
+    if (!this.volatile.length) {
+      window.removeEventListener('beforeunload', this.beforeUnload);
+      window.removeEventListener('hearthfire:before-build-reload', this.beforeBuildReload);
+    }
     window.removeEventListener('online', this.online);
     window.removeEventListener('storage', this.storage);
     window.removeEventListener('pagehide', this.flush);

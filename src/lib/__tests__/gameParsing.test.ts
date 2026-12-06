@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseDiceRolls, parseSteading } from '../gameParsing';
+import { parseCharacters, parseDiceRolls, parseSteading } from '../gameParsing';
 
 const base = {
   id: 'r1',
@@ -78,4 +78,8 @@ describe('Harnessing the Stream boxes saved before it was split', () => {
     expect(parseSteading({ improvements: { [AQUEDUCTS]: true } })?.improvements).toEqual({ [AQUEDUCTS]: true });
     expect(parseSteading({ improvements: { [UPHILL]: true } })?.improvements).toEqual({ [UPHILL]: true });
   });
+});
+
+it('reads a legacy character level saved as text', () => {
+  expect(parseCharacters({ characters: [{ id: 'a', playbook: 'heavy', name: '', level: '6' }] })[0].level).toBe(6);
 });
