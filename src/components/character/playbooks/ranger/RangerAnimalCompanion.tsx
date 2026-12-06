@@ -1,3 +1,5 @@
+import { Move } from '../../Move';
+import { LOYAL_TO_THE_END } from '@/lib/moves/ranger';
 import { useCallback } from 'react';
 import { useLatest } from '@/hooks/useLatest';
 import { usePlaybookField } from '@/hooks/usePlaybookField';
@@ -197,6 +199,7 @@ export const RangerAnimalCompanion = ({ data, onSave }: RangerAnimalCompanionPro
           header={loyaltyHeader}
         />
       </div>
+      <Move title={LOYAL_TO_THE_END.name} move={LOYAL_TO_THE_END} />
       <BeastOfLegend
         beastOfLegend={beastOfLegend}
         onBeastOfLegendChange={handleBeastOfLegendChange}

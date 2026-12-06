@@ -167,7 +167,7 @@ export const WOULD_BE_HERO_MOVES: MoveDefinition[] = [
     requiresLevel: 2,
     requires: ['wbh-potential-for-greatness'],
     body: [
-      { kind: 'para', text: 'Choose a move from any other playbook, as long as you meet its requirements. You can pick a different playbook each time. You can\'t take Improved Stat or Superior Stat.' },
+      { kind: 'para', text: 'Choose a move from any other playbook, as long as you meet its requirements. You can pick from a different playbook each time. You can\'t take Improved Stat or Superior Stat.' },
     ],
   },
   {

@@ -1,6 +1,7 @@
 import { doc, getDocFromServer, onSnapshot, runTransaction, type Transaction, type DocumentReference } from 'firebase/firestore';
 import { db } from './firebase';
 import { GAMES_COLLECTION, INVALID_WRITE_MESSAGE } from './constants';
+import { BURN_BRIGHTLY_COST, requireBurnBrightly } from './burnBrightly';
 import { generateId } from './id';
 import { parseGameSession, ROLL_LOG_CAP } from './gameParsing';
 import { isPlainObject } from './typeGuards';
@@ -432,6 +433,47 @@ export class GameSync {
       return { ...queue, conflict: undefined, error: undefined, retryable: undefined, pending: keepMine ? [rebased, ...pending] : pending };
     });
     this.publish(); this.notifyTabs(); this.schedule(0);
+  };
+
+  burnRoll = async (characterId: string, rollId: string, originalTotal: number, band: string | null): Promise<void> => {
+    const generation = gameGeneration(this.state.raw ?? {});
+    await this.ready;
+    await this.persistVolatile();
+    // The original roll and recent XP edits may still be waiting in the local queue.
+    for (;;) {
+      this.queue = await changeQueue(this.gameId);
+      if (!navigator.onLine || this.queue.conflict || this.queue.error || this.state.storageError) {
+        throw new Error('Sync your character and roll before burning XP.');
+      }
+      if (!this.queue.sending && !this.queue.pending.length) break;
+      await this.send();
+    }
+    const ref = doc(db, GAMES_COLLECTION, this.gameId);
+    const committed = await runGameTransaction(ref, async (tx, observed) => {
+      const snapshot = await tx.get(ref);
+      if (!snapshot.exists()) throw new Error('Game not found.');
+      const raw = snapshot.data();
+      observed(raw);
+      if (gameGeneration(raw) !== generation) throw new Error('The game was restored. Roll again.');
+      if (isPlainObject(raw.sync) && Number(raw.sync.protocol) > SYNC_PROTOCOL) throw new Error('Reload Hearthfire before syncing.');
+      const character = raw.characters?.find((c: { id: string }) => c.id === characterId);
+      const rolls = Array.isArray(raw.diceRolls) ? raw.diceRolls : [];
+      const roll = rolls.find((r) => r.id === rollId && r.characterId === characterId);
+      if (!character || !roll) throw new Error('The character or roll is no longer available.');
+      if (roll.burned && roll.total === originalTotal + 1) return raw;
+      if (roll.burned || roll.total !== originalTotal) throw new Error('The roll has changed.');
+      requireBurnBrightly({ ...character.data, statLevel: character.data?.statLevel || String(character.level ?? 1) });
+      const data = { ...character.data, statXp: String(Number(character.data.statXp) - BURN_BRIGHTLY_COST) };
+      const patch = {
+        characters: raw.characters.map((c: typeof character) => c.id === characterId ? { ...c, data } : c),
+        diceRolls: rolls.map((r) => r.id === rollId ? { ...r, burned: true, mod: r.mod + 1, total: r.total + 1, band } : r),
+        sync: nextSyncMetadata(raw),
+      };
+      tx.update(ref, patch);
+      return { ...raw, ...patch };
+    });
+    if (!this.remote || nextSyncMetadata(committed).revision > nextSyncMetadata(this.remote).revision) this.remote = committed;
+    this.publish();
   };
 
   claimNotes = async (key: string): Promise<boolean> => {

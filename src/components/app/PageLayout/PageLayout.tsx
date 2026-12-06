@@ -66,6 +66,10 @@ export const PageLayout = (props: Props) => {
 
   return (
     <>
+      <a className={styles.skipLink} href="#main-content" onClick={(event) => {
+        event.preventDefault();
+        document.getElementById('main-content')?.focus();
+      }}>Skip to main content</a>
       {/*
        * PageHeader is always rendered — even in simple mode — because the
        * SiteBanner inside it must be visible on every page. The `simple`
@@ -104,9 +108,9 @@ export const PageLayout = (props: Props) => {
       {/*
        * In simple mode, <main> has no padding or max-width — Home and NotFound
        * own their full layout. In full mode, <main> applies the shared
-       * 1200px constraint and padding used by all inner pages.
+       * 1600px constraint and padding used by all inner pages.
        */}
-      <main className={simple ? styles.mainSimple : styles.main}>
+      <main id="main-content" tabIndex={-1} className={simple ? styles.mainSimple : styles.main}>
         {children}
       </main>
 

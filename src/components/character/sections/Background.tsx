@@ -1,3 +1,4 @@
+import { useUndoToast } from '@/hooks/useUndoToast';
 import { useState, useCallback } from 'react';
 import { useLatest } from '@/hooks/useLatest';
 import { useDebouncedSave } from '@/hooks/useDebouncedSave';
@@ -50,14 +51,14 @@ export const Background = ({ playbookKey, options, level = 0, data, onSave }: Ba
     debouncedFreeText(next);
   }, [debouncedFreeText, freeTextRef]);
 
-  const handleOptionChange = useCallback((value: string) => {
+  const applyBackground = useCallback((value: string, choices: string[]) => {
     const prevOption = selectedOptionRef.current;
     const prevChoices = selectedChoicesRef.current;
     selectedOptionPendingRef.current = true;
     selectedChoicesPendingRef.current = true;
     setSelectedOption(value);
-    setSelectedChoices([]);
-    onSaveRef.current?.({ background: value, backgroundChoices: [] })
+    setSelectedChoices(choices);
+    onSaveRef.current?.({ background: value, backgroundChoices: choices })
       .catch(() => {
         setSelectedOption(prevOption);
         setSelectedChoices(prevChoices);
@@ -68,6 +69,16 @@ export const Background = ({ playbookKey, options, level = 0, data, onSave }: Ba
         selectedChoicesPendingRef.current = false;
       });
   }, [setIsCollapsed, setSelectedOption, setSelectedChoices, onSaveRef, selectedChoicesPendingRef, selectedChoicesRef, selectedOptionPendingRef, selectedOptionRef]);
+
+  const undoToast = useUndoToast();
+  const handleOptionChange = useCallback((value: string) => {
+    const previous = selectedOptionRef.current;
+    const choices = selectedChoicesRef.current;
+    applyBackground(value, []);
+    if (previous) undoToast('Background changed', () => {
+      if (selectedOptionRef.current === value && !selectedChoicesRef.current.length) applyBackground(previous, choices);
+    });
+  }, [applyBackground, undoToast, selectedOptionRef, selectedChoicesRef]);
 
   const handleChoicesChange = useCallback((choices: string[]) => {
     saveChoices(choices);

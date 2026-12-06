@@ -197,6 +197,21 @@ const applyOne = (
   }
 };
 
+export const markedMaxHpAdjustment = (entries: CharacterData["arcanaMajor"]): number => {
+  let adjustment = 0;
+  for (const entry of entries ?? []) {
+    const arcanum = MAJOR_ARCANA.find((m) => m.id === entry.id);
+    if (!arcanum) continue;
+    for (const [id, marked] of Object.entries(entry.consequencesMarked ?? {})) {
+      if (!marked) continue;
+      for (const action of findConsequence(arcanum, id)?.actions ?? []) {
+        if (action.type === "maxHp") adjustment += action.amount;
+      }
+    }
+  }
+  return adjustment;
+};
+
 // The replacement Instinct imposed by a currently-marked consequence, if any (e.g. the Lidless Orb's
 // "Disgust"). Derived read-only from marked state rather than written to the PC's instinct fields, so
 // the Instinct section can show it as an override note and the player's own instinct is never clobbered.

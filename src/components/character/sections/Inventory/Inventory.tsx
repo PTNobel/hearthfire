@@ -99,6 +99,7 @@ export const Inventory = ({ data, prosperity, onSave, showProsperity = true }: I
         <PlaybookSection title="Inventory">
           <MainInventorySection
             totalLoad={totalLoad}
+            packHorse={!!data?.typeMoves?.['ranger-pack-horse']}
             prosperity={prosperity}
             shieldWeight={getShieldWeight(data)}
             inventoryChecked={inventoryChecked}

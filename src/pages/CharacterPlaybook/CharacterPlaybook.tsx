@@ -6,6 +6,9 @@ import type { ComponentType, ReactNode } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { requireSessionGameId } from '@/lib/sessionGame';
 import { PageMeta } from '@/components/app/PageMeta/PageMeta';
+import { canBurnBrightly } from '@/lib/burnBrightly';
+import { getGameSync } from '@/lib/gameSync';
+import { useToastOptional } from '@/components/app/Toast/ToastContext';
 import { useGame } from '@/hooks/useGame';
 import { useNotesActions } from '@/hooks/useNotesActions';
 import { SharedNotes, type NotesActions } from '@/components/playbook/SharedNotes/SharedNotes';
@@ -304,6 +307,7 @@ const CharacterSheet = ({
         total: report.total,
         mode: report.mode,
         band: report.band,
+        ...(report.burned ? { burned: true } : {}),
         createdAt,
       };
       logRoll(roll).catch(() => {});
@@ -313,9 +317,19 @@ const CharacterSheet = ({
 
   // One roll context for the whole sheet, so every Move — Moves tab, Arcana mysteries, inserts — offers
   // rolling without threading. Memoized so the value reference only changes when the data or callback do.
+  const toast = useToastOptional();
+  const onBurn = useCallback(async (rollId: string, total: number, band: string | null) => {
+    try {
+      await getGameSync(id).burnRoll(character.id, `${character.id}-${rollId}`, total, band);
+    } catch (error) {
+      toast?.addToast(error instanceof Error ? error.message : 'Could not burn XP.', 'error');
+      throw error;
+    }
+  }, [id, character.id, toast]);
+  const burnAvailable = canBurnBrightly({ ...character.data, statLevel: String(getCharacterLevel(character)) });
   const rollContextValue = useMemo(
-    () => ({ data: character.data, onRoll: handleRoll }),
-    [character.data, handleRoll],
+    () => ({ data: character.data, onRoll: handleRoll, burn: { available: burnAvailable, onBurn } }),
+    [character.data, handleRoll, burnAvailable, onBurn],
   );
 
   const handleSaveCharacterData = useCallback(

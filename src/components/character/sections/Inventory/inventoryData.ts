@@ -109,3 +109,11 @@ export const computeTotalLoad = (
   }, 0);
   return namedLoad + possessionLoad + arcanaMinorLoad + arcanaMajorLoad + (data?.inventoryUndefined ?? 0);
 };
+
+export type LoadBand = 'light' | 'normal' | 'heavy' | 'overloaded';
+
+// Book 1, pp. 77 and 326-327.
+export const loadBand = (load: number, packHorse = false): LoadBand => {
+  const extra = packHorse ? 1 : 0;
+  return load <= 3 + extra ? 'light' : load <= 6 + extra ? 'normal' : load <= 9 + extra ? 'heavy' : 'overloaded';
+};

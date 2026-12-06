@@ -22,6 +22,12 @@ describe('parseDiceRolls', () => {
     expect(roll.breakdown).toBe('[4, 4] + 1');
   });
 
+  it('keeps the Burn Brightly flag only when it is true', () => {
+    expect(parseDiceRolls([{ ...base, burned: true }])?.[0]).toHaveProperty('burned', true);
+    expect(parseDiceRolls([{ ...base, burned: false }])?.[0]).not.toHaveProperty('burned');
+    expect(parseDiceRolls([base])?.[0]).not.toHaveProperty('burned');
+  });
+
   it('leaves them off legacy move rolls', () => {
     const [roll] = parseDiceRolls([base]) ?? [];
     expect(roll).not.toHaveProperty('notation');
@@ -42,5 +48,34 @@ describe('NPC individual Tags', () => {
     expect(residents?.[1]).toMatchObject({ tag: '', traits: ['rookie'] });
     expect(residents?.[2].tag).toBeUndefined();
     expect(residents?.[3].tag).toBeUndefined();
+  });
+});
+
+describe('Harnessing the Stream boxes saved before it was split', () => {
+  const OLD = 'harnessing-the-stream__req__b1i0__0';
+  const UPHILL = 'harnessing-the-stream__req__b1iuphill__0';
+  const AQUEDUCTS = 'harnessing-the-stream__req__b1i1__0';
+  const RESERVOIR = 'harnessing-the-stream__req__b1ireservoir__0';
+
+  it('counts the old tick for both new boxes, and leaves the aqueduct box alone', () => {
+    expect(parseSteading({ improvements: { [OLD]: true, [AQUEDUCTS]: false } })?.improvements).toEqual({
+      [OLD]: true,
+      [AQUEDUCTS]: false,
+      [UPHILL]: true,
+      [RESERVOIR]: true,
+    });
+  });
+
+  it('keeps a box the GM has since cleared', () => {
+    expect(parseSteading({ improvements: { [OLD]: true, [RESERVOIR]: false, [UPHILL]: true } })?.improvements).toEqual({
+      [OLD]: true,
+      [RESERVOIR]: false,
+      [UPHILL]: true,
+    });
+  });
+
+  it('adds nothing when the old box was never ticked, or only the new uphill box is', () => {
+    expect(parseSteading({ improvements: { [AQUEDUCTS]: true } })?.improvements).toEqual({ [AQUEDUCTS]: true });
+    expect(parseSteading({ improvements: { [UPHILL]: true } })?.improvements).toEqual({ [UPHILL]: true });
   });
 });

@@ -4,6 +4,8 @@ import { Button, Text } from '@/components/ui';
 import type { RollBand, RollStat } from '@/types';
 import { bandFor, remodeRoll, rollAction, type RollMode, type RollResult } from '@/lib/rollDice';
 import { generateId } from '@/lib/id';
+import { BURN_BRIGHTLY_COST } from '@/lib/burnBrightly';
+import { useCharacterRollOptional } from './CharacterRollContext';
 import styles from './RollAffordance.module.css';
 
 // The subset of a completed roll a parent needs to log. Kept structural so Move doesn't depend on the
@@ -22,6 +24,7 @@ export interface RollReport {
   total: number;
   mode: RollMode;
   band: string | null;
+  burned?: boolean;
 }
 
 // A resolved stat option for a multi-stat move (Defy Danger, Interfere, Heavy Death's Door).
@@ -96,14 +99,19 @@ export const RollAffordance = ({
   const [adjust, setAdjust] = useState(0);
   const tumbleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const rollId = useRef('');
+  const burn = useCharacterRollOptional()?.burn;
+  const [burned, setBurned] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const burnStarted = useRef(false);
   const spare = useRef<number | null>(null);
 
   useEffect(() => () => clearTimeout(tumbleTimer.current), []);
 
   const report = useCallback(
-    (next: RollResult, stat: RollStat, resource: string | undefined) => {
+    (next: RollResult, stat: RollStat, resource: string | undefined, alreadyBurned = false) => {
       onRoll?.({
         rollId: rollId.current,
+        ...(alreadyBurned ? { burned: true } : {}),
         stat,
         resource,
         dice: next.dice,
@@ -121,6 +129,8 @@ export const RollAffordance = ({
     (rollMode: RollMode, mod: number, stat: RollStat, resource: string | undefined) => {
       const next = rollAction(mod + adjust, rollMode);
       rollId.current = generateId();
+      burnStarted.current = false;
+      setBurned(false);
       spare.current = null;
       setResult(next);
       setTumbling(true);
@@ -159,15 +169,31 @@ export const RollAffordance = ({
       const remoded = remodeRoll(result, next, spare.current);
       spare.current = remoded.dice[2] ?? result.dice[2] ?? spare.current;
       setResult(remoded);
-      report(remoded, activeStat, activeResource);
+      report(remoded, activeStat, activeResource, burned);
     },
-    [mode, result, report, activeStat, activeResource],
+    [mode, result, report, activeStat, activeResource, burned],
   );
 
   const handleAdjust = useCallback(
     (delta: number) => setAdjust((a) => Math.min(ADJUST_MAX, Math.max(ADJUST_MIN, a + delta))),
     [],
   );
+
+  const handleBurn = async () => {
+    if (!result || !burn?.available || burnStarted.current) return;
+    burnStarted.current = true;
+    setPaying(true);
+    const next = { ...result, total: result.total + 1, mod: result.mod + 1 };
+    try {
+      await burn.onBurn(rollId.current, result.total, bandFor(next.total, bands)?.label ?? null);
+      setResult(next);
+      setBurned(true);
+    } catch {
+      burnStarted.current = false;
+    } finally {
+      setPaying(false);
+    }
+  };
 
   const label = rollLabel(activeStat, activeResource);
   const triggerCx = clsx(styles.trigger, open && styles.rerollIcon);
@@ -196,6 +222,7 @@ export const RollAffordance = ({
                   size="sm"
                   icon="dice"
                   className={clsx(styles.trigger, isActive && styles.statTriggerActive)}
+                  disabled={paying}
                   onClick={() => handleStatClick(option)}
                   aria-label={`Roll ${optLabel}`.trim()}
                   aria-pressed={isActive}
@@ -215,6 +242,7 @@ export const RollAffordance = ({
             size="sm"
             icon="dice"
             className={triggerCx}
+            disabled={paying}
             onClick={handleButton}
             aria-label={open ? 'Re-roll' : `Roll ${label}`.trim()}
             title={open ? 'Re-roll' : undefined}
@@ -236,6 +264,7 @@ export const RollAffordance = ({
               aria-pressed={mode === m.value}
               aria-label={m.value === 'normal' ? m.title : undefined}
               title={m.title}
+              disabled={paying}
               onClick={() => handleMode(m.value)}
             >
               {m.label}
@@ -289,6 +318,11 @@ export const RollAffordance = ({
               = {result.total}
             </span>
           </div>
+          {burn?.available && !burned && !tumbling && (
+            <Button variant="ghost" size="sm" onClick={handleBurn} disabled={paying}>
+              Burn Brightly (−{BURN_BRIGHTLY_COST} XP, +1)
+            </Button>
+          )}
         </div>
       )}
     </div>
