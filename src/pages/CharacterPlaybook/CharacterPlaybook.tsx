@@ -1,4 +1,6 @@
-import { useRef, useCallback, useMemo, useInsertionEffect, lazy, Suspense } from 'react';
+import { useRef, useCallback, useMemo, useInsertionEffect, useState, lazy, Suspense } from 'react';
+import { ArrangeableColumn } from '@/components/playbook/ArrangeableColumn';
+import { ArrangeContext, useSectionLayout } from '@/hooks/useSectionLayout';
 import { useHashTabs } from '@/hooks/useHashTabs';
 import type { ComponentType, ReactNode } from 'react';
 import { useParams, Link } from 'react-router-dom';
@@ -64,18 +66,24 @@ import { CharacterRollContext } from '@/components/character/Move/CharacterRollC
 import styles from './CharacterPlaybook.module.css';
 
 type PlaybookSectionComponent = ComponentType<{ data: CharacterData | undefined; onSave: (data: Partial<CharacterData>, base?: Partial<CharacterData>) => Promise<void> }>;
-type PlaybookSectionEntry = { key: string; Component: PlaybookSectionComponent };
+type PlaybookSectionEntry = { key: string; label: string; Component: PlaybookSectionComponent };
 
 const PLAYBOOK_SECTIONS: Partial<Record<PlaybookType, PlaybookSectionEntry[]>> = {
-  blessed: [{ key: 'sacred-pouch', Component: BlessedSacredPouch }, { key: 'earth-mother', Component: BlessedEarthMother }],
-  fox: [{ key: 'tall-tales', Component: FoxTallTales }],
-  heavy: [{ key: 'violence', Component: HeavyViolence }],
-  judge: [{ key: 'chronicle', Component: JudgeChronicle }, { key: 'lawkeeper', Component: JudgeLawkeeper }],
-  lightbearer: [{ key: 'praise-the-day', Component: LightbearerPraiseTheDay }],
-  marshal: [{ key: 'war-stories', Component: MarshalWarStories }],
-  ranger: [{ key: 'something-wicked', Component: RangerSomethingWicked }],
-  seeker: [{ key: 'collection', Component: SeekerCollection }],
-  'would-be-hero': [{ key: 'fear-anger', Component: WouldBeHeroFearAnger }],
+  blessed: [
+    { key: 'sacred-pouch', label: 'Sacred Pouch', Component: BlessedSacredPouch },
+    { key: 'earth-mother', label: 'The Earth Mother', Component: BlessedEarthMother },
+  ],
+  fox: [{ key: 'tall-tales', label: 'Tall Tales', Component: FoxTallTales }],
+  heavy: [{ key: 'violence', label: 'A History of Violence', Component: HeavyViolence }],
+  judge: [
+    { key: 'chronicle', label: 'The Chronicle', Component: JudgeChronicle },
+    { key: 'lawkeeper', label: 'The Lawkeeper', Component: JudgeLawkeeper },
+  ],
+  lightbearer: [{ key: 'praise-the-day', label: 'Praise the Day', Component: LightbearerPraiseTheDay }],
+  marshal: [{ key: 'war-stories', label: 'War Stories', Component: MarshalWarStories }],
+  ranger: [{ key: 'something-wicked', label: 'Something Wicked This Way Comes', Component: RangerSomethingWicked }],
+  seeker: [{ key: 'collection', label: 'Collection', Component: SeekerCollection }],
+  'would-be-hero': [{ key: 'fear-anger', label: 'Fear & Anger', Component: WouldBeHeroFearAnger }],
 };
 
 const WOULD_BE_HERO_SCORE_INSTRUCTION = 'Assign these scores: 1, 0, 0, 0, 0, -1. When a debility is marked, you roll with disadvantage.';
@@ -116,30 +124,75 @@ const PCPlaybookTab = ({
   return (
     <div className={styles.layout}>
       <PlaybookColumns
-        left={<>
-          <Stats
-            data={data}
-            onSave={onSave}
-            hpMax={hpMax}
-            damage={damage}
-            scoreInstruction={playbook === 'would-be-hero' ? WOULD_BE_HERO_SCORE_INSTRUCTION : undefined}
+        left={
+          <ArrangeableColumn
+            id="playbook-left"
+            items={[
+              {
+                key: 'stats',
+                label: 'Stats',
+                node: (
+                  <Stats
+                    data={data}
+                    onSave={onSave}
+                    hpMax={hpMax}
+                    damage={damage}
+                    scoreInstruction={playbook === 'would-be-hero' ? WOULD_BE_HERO_SCORE_INSTRUCTION : undefined}
+                  />
+                ),
+              },
+              {
+                key: 'background',
+                label: 'Background',
+                node: (
+                  <Background playbookKey={playbook} options={BACKGROUND_OPTIONS[playbook]} level={level} data={data} onSave={onSave} />
+                ),
+              },
+            ]}
           />
-          <Background playbookKey={playbook} options={BACKGROUND_OPTIONS[playbook]} level={level} data={data} onSave={onSave} />
-        </>}
-        right={<>
-          <RadioSelect playbookKey={playbook} options={INSTINCT_OPTIONS[playbook]} data={data} onSave={onSave} customKey="instinctCustom" overrideNote={insertInstinctNote} />
-          <Appearance rows={APPEARANCE_OPTIONS[playbook]} data={data} onSave={onSave} />
-          <RadioSelect
-            playbookKey={playbook}
-            title="Place of Origin"
-            options={PLACE_OF_ORIGIN_OPTIONS[playbook]}
-            data={data}
-            onSave={onSave}
-            dataKey="placeOfOrigin"
-            noCustom
-            instruction="Stonetop is your home, or close enough, but where are you (or your family) from originally? Pick an origin, then choose a matching name or make up your own — edit it in the header above."
+        }
+        right={
+          <ArrangeableColumn
+            id="playbook-right"
+            items={[
+              {
+                key: 'instinct',
+                label: 'Instinct',
+                node: (
+                  <RadioSelect
+                    playbookKey={playbook}
+                    options={INSTINCT_OPTIONS[playbook]}
+                    data={data}
+                    onSave={onSave}
+                    customKey="instinctCustom"
+                    overrideNote={insertInstinctNote}
+                  />
+                ),
+              },
+              {
+                key: 'appearance',
+                label: 'Appearance',
+                node: <Appearance rows={APPEARANCE_OPTIONS[playbook]} data={data} onSave={onSave} />,
+              },
+              {
+                key: 'origin',
+                label: 'Place of Origin',
+                node: (
+                  <RadioSelect
+                    playbookKey={playbook}
+                    title="Place of Origin"
+                    options={PLACE_OF_ORIGIN_OPTIONS[playbook]}
+                    data={data}
+                    onSave={onSave}
+                    dataKey="placeOfOrigin"
+                    noCustom
+                    instruction="Stonetop is your home, or close enough, but where are you (or your family) from originally? Pick an origin, then choose a matching name or make up your own — edit it in the header above."
+                  />
+                ),
+              },
+            ]}
           />
-        </>}
+        }
       />
       <PlaybookColumns full={<Moves playbook={playbook} characterId={characterId} data={data} onSave={onSave} level={level} />} />
       <PlaybookColumns full={<SpecialPossessions config={SPECIAL_POSSESSIONS_OPTIONS[playbook]} data={data} onSave={onSave} level={level} chooseOverride={foxChooseOverride} />} />
@@ -147,9 +200,9 @@ const PCPlaybookTab = ({
         left={PLAYBOOK_SECTIONS[playbook] ? (
           <Suspense fallback={<div className={styles.centered}><Spinner /></div>}>
             <Stack gap={6}>
-              {PLAYBOOK_SECTIONS[playbook]!.map(({ key, Component }) => (
-                <Component key={key} data={data} onSave={onSave} />
-              ))}
+              <ArrangeableColumn id="playbook-extras" items={PLAYBOOK_SECTIONS[playbook]!.map(({ key, label, Component }) => ({
+                key, label, node: <Component data={data} onSave={onSave} />,
+              }))} />
             </Stack>
           </Suspense>
         ) : undefined}
@@ -226,6 +279,9 @@ const CharacterSheet = ({
   updateCharacterName, updateCharacterData, adjustCharacterStats, setCrewNpcLink,
   createCrewNpc, createFollowerNpc, updateCrewNpc, logRoll, notesHtml, notesLock, notesActions,
 }: SheetProps) => {
+  const sectionLayout = useSectionLayout(`hearthfire-layout-${character.playbook}`);
+  const [arranging, setArranging] = useState(false);
+  const [arrangeStatus, announce] = useState('');
   const headerRef = useRef<HTMLDivElement>(null);
 
   // Turn a move roll into a shared-log entry stamped with this character's identity and the current time,
@@ -398,6 +454,7 @@ const CharacterSheet = ({
   ], [nonInsertTabs, characterData, handleSaveCharacterData, removeInsertHandlers, followerNpcs]);
 
   const { activeIndex, setActiveIndex: setActiveIndexFn, handleActiveChange: hashHandleActiveChange } = useHashTabs(tabs);
+  const canArrange = ['pc-playbook', 'inventory'].includes(tabs[activeIndex]?.id ?? '');
   // Mirror the latest tab setter into a ref (written post-commit, not during
   // render) so the stable badge-dismiss callback at line ~253 can call it.
   useInsertionEffect(() => {
@@ -436,14 +493,28 @@ const CharacterSheet = ({
       {playbookOption.description && (
         <Text font="serif" size="lg" italic className={styles.description}>{playbookOption.description}</Text>
       )}
-      <Tabs
-        aria-label="Character sections"
-        className={styles.tabs}
-        tabs={tabs}
-        activeIndex={activeIndex}
-        onActiveChange={handleActiveChange}
-        onAdd={canAddInsert ? handleOpenAddTab : undefined}
-      />
+      {canArrange && (
+        <div className={styles.arrange}>
+          {arranging && <Button variant="ghost" size="sm" onClick={() => {
+            sectionLayout.reset();
+            announce("Layout reset to the book's order.");
+          }}>Reset layout</Button>}
+          <Button variant="secondary" size="sm" onClick={() => setArranging((active) => !active)}>
+            {arranging ? 'Done arranging' : 'Arrange sections'}
+          </Button>
+        </div>
+      )}
+      <div className={styles.srOnly} role="status" aria-atomic="true">{arrangeStatus}</div>
+      <ArrangeContext.Provider value={{ ...sectionLayout, arranging, announce }}>
+        <Tabs
+          aria-label="Character sections"
+          className={styles.tabs}
+          tabs={tabs}
+          activeIndex={activeIndex}
+          onActiveChange={handleActiveChange}
+          onAdd={canAddInsert ? handleOpenAddTab : undefined}
+        />
+      </ArrangeContext.Provider>
       <SharedNotes notesKey={character.id} html={notesHtml} lock={notesLock} actions={notesActions} />
       {/* Mounted only while open so per-open UI state resets on each open. */}
       {addTabOpen && (
