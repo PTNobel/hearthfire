@@ -79,7 +79,7 @@ export const SteadingAssets = ({ steading, onSave }: SteadingAssetsProps) => {
     assetsList = [],
     improvements = {},
     gmImprovements = [],
-    removedFixedItems = [],
+    removedFixedItems,
     silverPurses = 0,
     silverHandfuls = 0,
     silverCoins = 0,
@@ -93,7 +93,7 @@ export const SteadingAssets = ({ steading, onSave }: SteadingAssetsProps) => {
     (next: string[]) => onSave({ assetsList: next }),
   );
 
-  const { localRemovedFixed, handleRemoveFixed } = useRemovedFixedItems(removedFixedItems ?? [], onSave);
+  const { localRemovedFixed, handleRemoveFixed } = useRemovedFixedItems(removedFixedItems, onSave);
 
   const firestoreCurrency = useMemo<Record<CurrencyKey, number>>(
     () => ({ silverPurses, silverHandfuls, silverCoins, goldPurses, goldHandfuls, goldCoins }),

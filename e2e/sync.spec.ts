@@ -246,14 +246,14 @@ test('shared inventory edits synchronize with character, follower and crew sheet
   await character.getByRole('button', { name: 'Edit Character A’s inventory', exact: true }).click();
   await character.getByRole('checkbox', { name: /Rope/ }).press('Space');
   await expect(sheet.getByRole('checkbox', { name: /Rope/ })).not.toBeChecked();
-  await sheet.getByRole('checkbox', { name: 'Waterskin', exact: true }).check();
+  await sheet.getByRole('checkbox', { name: 'Waterskin', exact: true }).press('Space');
   await sheet.getByRole('button', { name: 'More Waterskin' }).click();
   await expect(character.getByRole('listitem').filter({ hasText: 'Waterskin ×2' })).toBeVisible();
-  await sheet.getByRole('checkbox', { name: /Whisky/ }).check();
+  await sheet.getByRole('checkbox', { name: /Whisky/ }).press('Space');
   await sheet.getByRole('group', { name: 'Whisky', exact: true }).getByRole('button', { name: 'Use 1' }).click();
   await expect(character.getByRole('listitem').filter({ hasText: '1 of 2 uses left' })).toBeVisible();
-  await sheet.getByRole('checkbox', { name: 'Waterskin', exact: true }).uncheck();
-  await sheet.getByRole('checkbox', { name: 'Waterskin', exact: true }).check();
+  await sheet.getByRole('checkbox', { name: 'Waterskin', exact: true }).press('Space');
+  await sheet.getByRole('checkbox', { name: 'Waterskin', exact: true }).press('Space');
   await expect(character.getByRole('listitem').filter({ hasText: /^Waterskin$/ })).toBeVisible();
   await sheet.getByLabel('Other things', { exact: true }).fill('Pack animal at the bridge');
   await sheet.getByLabel('Other things', { exact: true }).blur();

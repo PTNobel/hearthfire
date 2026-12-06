@@ -35,7 +35,7 @@ export const SteadingImprovementList = ({
     (next: string[]) => onSave({ [fieldKey]: next }),
   );
 
-  const { localRemovedFixed, handleRemoveFixed } = useRemovedFixedItems(removedFixedItems ?? [], onSave);
+  const { localRemovedFixed, handleRemoveFixed } = useRemovedFixedItems(removedFixedItems, onSave);
 
   const handleSave = useCallback((next: string[]) => save(() => next), [save]);
 
