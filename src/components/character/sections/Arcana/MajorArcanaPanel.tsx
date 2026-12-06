@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, memo, type MutableRefObject } from 'react';
+import { useUndoToast } from '@/hooks/useUndoToast';
 import { Button, Text } from '@/components/ui';
 import { MAJOR_ARCANA } from '@/lib/arcana/major';
 import { applyConsequenceActions, hasConsequenceActions } from '@/lib/consequenceActions';
@@ -82,11 +83,18 @@ export const MajorArcanaPanel = ({ arcanaMajor, arcanaMajorRef, saveMajor, saveC
     [saveMajor, arcanaMajorRef],
   );
 
+  const undoToast = useUndoToast();
   const handleRemoveMajor = useCallback(
     (id: string) => {
-      saveMajor(arcanaMajorRef.current.filter((a) => a.id !== id), id);
+      const removed = arcanaMajorRef.current.find((entry) => entry.id === id);
+      if (!removed) return;
+      saveMajor(arcanaMajorRef.current.filter((entry) => entry.id !== id), id);
+      undoToast(`Removed ${MAJOR_ARCANA.find((arcanum) => arcanum.id === id)?.name ?? 'arcanum'}`, () => {
+        const current = arcanaMajorRef.current;
+        if (!current.some((entry) => entry.id === id)) saveMajor([...current, removed]);
+      });
     },
-    [saveMajor, arcanaMajorRef],
+    [saveMajor, arcanaMajorRef, undoToast],
   );
 
   const handleMajorMarksChange = useCallback(

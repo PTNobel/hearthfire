@@ -48,6 +48,10 @@ export interface GmImprovement {
 }
 
 export interface SteadingData {
+  springNotes?: string;
+  summerNotes?: string;
+  autumnNotes?: string;
+  winterNotes?: string;
   size?: SteadingSize;
   fortunes?: number;
   population?: number;
@@ -83,6 +87,8 @@ export interface SteadingData {
   // hard-coded constants, not Firestore records, so there's no id to merge against; the
   // label itself is the key, and this array is overwritten (not id-merged) on save.
   removedFixedItems?: string[];
+  // Write-only instruction to restore a starting item.
+  restoredFixedItems?: string[];
 }
 
 // A dice roll made from a move card, appended to the shared game doc so the GM sees the party's rolls

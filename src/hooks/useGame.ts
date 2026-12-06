@@ -109,7 +109,12 @@ export const useGame = (gameId: string): UseGameResult => {
       if (patch[key]) Object.assign(next, { [key]: mergeById<{ id: string }>(base[key], patch[key], patch[sentinel]) });
       delete next[sentinel];
     }
-    if (patch.removedFixedItems) next.removedFixedItems = [...new Set([...(base.removedFixedItems ?? []), ...patch.removedFixedItems])];
+    if (patch.removedFixedItems || patch.restoredFixedItems) {
+      const removed = new Set([...(base.removedFixedItems ?? []), ...(patch.removedFixedItems ?? [])]);
+      for (const label of patch.restoredFixedItems ?? []) removed.delete(label);
+      next.removedFixedItems = [...removed];
+    }
+    delete next.restoredFixedItems;
     return edit(['steading'], stripUndefined(base), stripUndefined(next), 'Steading changes');
   }, [game, edit]);
 

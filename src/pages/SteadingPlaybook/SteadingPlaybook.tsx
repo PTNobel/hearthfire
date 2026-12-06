@@ -14,6 +14,7 @@ import { RESOURCES_CONFIG, FORTIFICATIONS_CONFIG } from '@/components/gm-playboo
 import { PlaybookSection } from '@/components/playbook/PlaybookSection';
 import { GameGuard } from '@/components/app/GameGuard/GameGuard';
 import { DEFAULT_GAME_NAME, getPlaybook } from '@/lib/constants';
+import { SeasonsChange } from '@/components/gm-playbook/sections/SeasonsChange';
 import { SteadingStats } from '@/components/gm-playbook/sections/SteadingStats';
 import { SteadingImprovements } from '@/components/gm-playbook/sections/SteadingImprovements';
 import { SteadingAssets } from '@/components/gm-playbook/sections/SteadingAssets';
@@ -96,11 +97,14 @@ interface SteadingTabProps {
 
 const SteadingTab = ({ steading, updateSteading }: SteadingTabProps) => (
   <PlaybookColumns
-    left={
+    left={<>
       <PlaybookSection title="Stats & Debilities">
         <SteadingStats steading={steading} onSave={updateSteading} />
       </PlaybookSection>
-    }
+      <PlaybookSection title="Seasons">
+        <SeasonsChange steading={steading} onSave={updateSteading} />
+      </PlaybookSection>
+    </>}
     right={<>
       <PlaybookSection title="Resources">
         <SteadingImprovementList

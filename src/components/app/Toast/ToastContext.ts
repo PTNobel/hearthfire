@@ -2,8 +2,13 @@ import { createContext, useContext } from 'react';
 
 export type ToastVariant = 'error' | 'info' | 'success';
 
+export interface UndoAction {
+  run: () => void;
+  signal: AbortSignal;
+}
+
 export interface ToastContextValue {
-  addToast: (message: string, variant?: ToastVariant) => void;
+  addToast: (message: string, variant?: ToastVariant, undo?: UndoAction) => void;
 }
 
 // Context lives apart from the provider component so data hooks can consume

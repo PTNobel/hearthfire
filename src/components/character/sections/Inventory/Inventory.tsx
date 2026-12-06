@@ -1,5 +1,6 @@
-import { useMemo, useCallback } from 'react';
+import { useMemo, useCallback, useRef } from 'react';
 import { useLatest } from '@/hooks/useLatest';
+import { useOptimisticField } from '@/hooks/useOptimisticField';
 import { useCharacterField } from '@/hooks/useCharacterField';
 import { Divider, PlaybookColumns } from '@/components/ui';
 import { PlaybookSection } from '@/components/playbook/PlaybookSection';
@@ -20,8 +21,14 @@ export const Inventory = ({ data, prosperity, onSave, showProsperity = true }: I
   const onSaveRef = useLatest(onSave);
 
   const { value: inventoryChecked, ref: inventoryCheckedRef, save: saveInventoryChecked } = useCharacterField('inventoryChecked', data?.inventoryChecked ?? {}, onSave, 'Failed to save.');
-  const { value: inventoryUses, ref: inventoryUsesRef, save: saveInventoryUses } = useCharacterField('inventoryUses', data?.inventoryUses ?? {}, onSave, 'Failed to save.');
-  const { value: smallChecked, ref: smallCheckedRef, save: saveSmallChecked } = useCharacterField('inventorySmallChecked', data?.inventorySmallChecked ?? {}, onSave, 'Failed to save.');
+  const itemState = {
+    inventoryUses: data?.inventoryUses ?? {},
+    inventorySmallChecked: data?.inventorySmallChecked ?? {},
+    inventorySmallCounts: data?.inventorySmallCounts ?? {},
+  };
+  const itemBase = useRef(itemState);
+  const { value: { inventoryUses, inventorySmallChecked: smallChecked, inventorySmallCounts: smallCounts }, save: saveItems } =
+    useOptimisticField(itemState, (next) => onSave(next, itemBase.current), undefined, undefined, itemBase);
   const { value: undefinedMain, save: saveUndefinedMain } = useCharacterField('inventoryUndefined', data?.inventoryUndefined ?? 0, onSave, 'Failed to save.');
   const { value: undefinedSmall, save: saveUndefinedSmall } = useCharacterField('inventorySmallUndefined', data?.inventorySmallUndefined ?? 0, onSave, 'Failed to save.');
   const { value: arcanaMinor, ref: arcanaMinorRef, save: saveArcanaMinor } = useCharacterField('arcanaMinor', data?.arcanaMinor ?? [], onSave, 'Failed to save.');
@@ -32,8 +39,8 @@ export const Inventory = ({ data, prosperity, onSave, showProsperity = true }: I
   }, [saveInventoryChecked, inventoryCheckedRef]);
 
   const handleMainUses = useCallback((id: string, n: number) => {
-    saveInventoryUses({ ...inventoryUsesRef.current, [id]: n });
-  }, [saveInventoryUses, inventoryUsesRef]);
+    saveItems((current) => ({ ...current, inventoryUses: { ...current.inventoryUses, [id]: n } }));
+  }, [saveItems]);
 
   const handleUndefinedMain = useCallback((n: number) => {
     saveUndefinedMain(n);
@@ -43,9 +50,20 @@ export const Inventory = ({ data, prosperity, onSave, showProsperity = true }: I
     saveUndefinedSmall(n);
   }, [saveUndefinedSmall]);
 
-  const handleSmallChecked = useCallback((id: string, val: boolean) => {
-    saveSmallChecked({ ...smallCheckedRef.current, [id]: val });
-  }, [saveSmallChecked, smallCheckedRef]);
+  const handleSmallCount = useCallback((id: string, count: number) => {
+    saveItems((current) => ({ ...current, inventorySmallCounts: { ...current.inventorySmallCounts, [id]: count } }));
+  }, [saveItems]);
+
+  const handleSmallChecked = useCallback((id: string, checked: boolean) => {
+    // Dropping an item resets its count or uses in the same durable edit.
+    saveItems((current) => ({
+      inventorySmallChecked: { ...current.inventorySmallChecked, [id]: checked },
+      inventorySmallCounts: !checked && (current.inventorySmallCounts[id] ?? 1) > 1
+        ? { ...current.inventorySmallCounts, [id]: 1 } : current.inventorySmallCounts,
+      inventoryUses: !checked && current.inventoryUses[id]
+        ? { ...current.inventoryUses, [id]: 0 } : current.inventoryUses,
+    }));
+  }, [saveItems]);
 
   const handleSavePossessions = useCallback(async (items: { checked: boolean; text: string; weight: 1 | 2 }[]) => {
     await onSaveRef.current({ inventoryPossessions: items });
@@ -104,6 +122,10 @@ export const Inventory = ({ data, prosperity, onSave, showProsperity = true }: I
       }
       right={<>
         <SmallInventorySection
+          smallCounts={smallCounts}
+          smallUses={inventoryUses}
+          onSmallCount={handleSmallCount}
+          onSmallUses={handleMainUses}
           smallChecked={smallChecked}
           undefinedSmall={undefinedSmall}
           smallCustom={data?.inventorySmallCustom ?? []}
