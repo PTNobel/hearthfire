@@ -19,7 +19,7 @@ Last reviewed on 2026-12-06 through [`gvorbeck/dice-jar@9ffd40d`](https://github
 
 ## Repository and deployment differences
 
-- Issues are disabled on this fork. The banner and save-error message direct players to their GM, and the footer links to the fork’s source.
+- Issues are disabled on this fork. The site-wide bug-report banner is disabled, the save-error message directs players to their GM, and the footer links to the fork’s source.
 - The [fork license](LICENSE) says CC BY-SA 4.0. The upstream monorepo has an [MIT code license](https://github.com/gvorbeck/dice-jar/blob/9ffd40de5bea9213c821c4e6e004f480cb651ad7/LICENSE) and a [Stonetop-specific notice](https://github.com/gvorbeck/dice-jar/blob/9ffd40de5bea9213c821c4e6e004f480cb651ad7/apps/stonetop/NOTICE) covering game content and artwork.
 - Upstream has optional Firebase App Check, a billing shutoff function, and site-wide announcements. These are deployment choices for the operator. [Upstream deployment notes](https://github.com/gvorbeck/dice-jar/blob/9ffd40de5bea9213c821c4e6e004f480cb651ad7/apps/stonetop/README.md)
 
