@@ -4,6 +4,7 @@ import {
   applyConsequenceActions,
   getMarkedInstinctOverride,
   getMarkedFollowerCost,
+  markedMaxHpAdjustment,
 } from "../consequenceActions";
 import { MAJOR_ARCANA } from "../arcana/major";
 
@@ -11,6 +12,17 @@ const HLAD = MAJOR_ARCANA.find((m) => m.id === "hungering-maw-of-hlad")!;
 const CODEX = MAJOR_ARCANA.find((m) => m.id === "hectumel-codex")!;
 const ORB = MAJOR_ARCANA.find((m) => m.id === "staff-of-the-lidless-orb")!;
 const RING = MAJOR_ARCANA.find((m) => m.id === "ring-of-daagon")!;
+
+describe("Redwood Effigy", () => {
+  const effigy = MAJOR_ARCANA.find((m) => m.id === "redwood-effigy")!;
+  it("adds and removes the armor and HP adjustments with its second consequence", () => {
+    const marked = { "effigy-c2": true };
+    expect(applyConsequenceActions(effigy, "effigy-c2", true, {}).statDeltas).toEqual({ statArmor: 1, statHp: 4 });
+    expect(applyConsequenceActions(effigy, "effigy-c2", false, marked).statDeltas).toEqual({ statArmor: -1, statHp: -4 });
+    expect(markedMaxHpAdjustment([{ id: effigy.id, marksValue: 0, mysteryMovesChecked: {}, consequencesMarked: marked }])).toBe(4);
+    expect(markedMaxHpAdjustment([])).toBe(0);
+  });
+});
 
 // A minimal CharacterData carrying a single Major Arcana entry with the given marked map — enough for
 // getMarkedInstinctOverride, which only reads `arcanaMajor`.

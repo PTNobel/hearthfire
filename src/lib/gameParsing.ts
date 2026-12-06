@@ -178,6 +178,16 @@ const parseGmImprovement = (v: unknown, i: number): GmImprovement | null => {
   };
 };
 
+// Harnessing the Stream's first box (saved by position, under `b1i0`) once stood for both "water flowing uphill" and "a reservoir" (Book 1,
+// p. 157 lists them as two). The two now have keys of their own and nothing writes `b1i0` any more, so a tick there is always an old save:
+// it counts for both new boxes until each is saved for the first time. The aqueduct box keeps its key and is untouched.
+const OLD_HARNESSING_BOX = 'harnessing-the-stream__req__b1i0__0';
+const HARNESSING_BOXES = ['harnessing-the-stream__req__b1iuphill__0', 'harnessing-the-stream__req__b1ireservoir__0'];
+const carryOldHarnessingTick = (improvements: Record<string, boolean>): Record<string, boolean> =>
+  improvements[OLD_HARNESSING_BOX]
+    ? { ...Object.fromEntries(HARNESSING_BOXES.filter((k) => !(k in improvements)).map((k) => [k, true])), ...improvements }
+    : improvements;
+
 export const parseSteading = (raw: unknown): SteadingData | undefined => {
   if (!isRecord(raw)) return undefined;
   const r = raw;
@@ -196,7 +206,7 @@ export const parseSteading = (raw: unknown): SteadingData | undefined => {
     resources: strArr(r.resources),
     fortifications: strArr(r.fortifications),
     improvements: isRecord(r.improvements)
-      ? Object.fromEntries(Object.entries(r.improvements).filter(([, iv]) => isBoolean(iv))) as Record<string, boolean>
+      ? carryOldHarnessingTick(Object.fromEntries(Object.entries(r.improvements).filter(([, iv]) => isBoolean(iv))) as Record<string, boolean>)
       : undefined,
     gmImprovements: Array.isArray(r.gmImprovements)
       ? (r.gmImprovements as unknown[]).map(parseGmImprovement).filter((g): g is GmImprovement => g !== null)
@@ -250,6 +260,7 @@ export const parseDiceRolls = (raw: unknown): LoggedRoll[] | undefined => {
       total: r.total,
       mode: r.mode as LoggedRoll['mode'],
       band: isString(r.band) ? r.band : null,
+      ...(r.burned === true ? { burned: true } : {}),
       ...(isString(r.notation) ? { notation: r.notation } : {}),
       ...(isString(r.breakdown) ? { breakdown: r.breakdown } : {}),
       createdAt: r.createdAt,

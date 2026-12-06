@@ -13,6 +13,7 @@ import {
 import { RepeaterField } from "@/components/fields";
 import type { ArcanaMinorEntry, ArcanaMajorEntry } from "@/types";
 import {
+  loadBand,
   MAIN_ITEMS,
   UNDEFINED_MAIN_COUNT,
   type MainItem,
@@ -116,6 +117,7 @@ const ArcanaItemRow = memo(
 interface MainInventorySectionProps {
   // null while the lazily-loaded arcana weights are still in flight (see useArcanaWeights).
   totalLoad: number | null;
+  packHorse: boolean;
   prosperity: number;
   shieldWeight: 1 | 2;
   inventoryChecked: Record<string, boolean>;
@@ -138,6 +140,7 @@ interface MainInventorySectionProps {
 
 export const MainInventorySection = ({
   totalLoad,
+  packHorse,
   prosperity,
   shieldWeight,
   inventoryChecked,
@@ -157,18 +160,14 @@ export const MainInventorySection = ({
   // totalLoad is null until the lazily-loaded arcana weights arrive; show a neutral pending
   // badge meanwhile so we never flash a total that omits a carried arcanum's weight.
   const isLoading = totalLoad === null;
-  const loadLabel = isLoading
-    ? "calculating load…"
-    : totalLoad <= 3
-      ? "light load"
-      : totalLoad <= 6
-        ? "normal load"
-        : "heavy load";
+  const band = isLoading ? null : loadBand(totalLoad, packHorse);
+  const loadLabel = band === null ? "calculating load…" : band === "overloaded"
+    ? "overloaded (slow, noisy, risk of injury)" : `${band} load`;
   const loadCx = clsx(
     styles.loadBadge,
-    !isLoading && totalLoad <= 3 && styles.loadLight,
-    !isLoading && totalLoad > 3 && totalLoad <= 6 && styles.loadNormal,
-    !isLoading && totalLoad > 6 && styles.loadHeavy,
+    band === "light" && styles.loadLight,
+    band === "normal" && styles.loadNormal,
+    (band === "heavy" || band === "overloaded") && styles.loadHeavy,
   );
 
   return (
@@ -180,9 +179,9 @@ export const MainInventorySection = ({
       <List
         variant="bullet"
         items={[
-          "For a **light load** *(quick & quiet)*, mark up to 3 ◈",
-          "For a **normal load**, mark 4–6 ◈",
-          "For a **heavy load** *(noisy, slow, hot, quick to tire)*, mark 7–9 ◈",
+          `For a **light load** *(quick & quiet)*, mark up to ${packHorse ? 4 : 3} ◈`,
+          `For a **normal load**, mark ${packHorse ? "5–7" : "4–6"} ◈`,
+          `For a **heavy load** *(noisy, slow, hot, quick to tire)*, mark ${packHorse ? "8–10" : "7–9"} ◈`,
         ]}
       />
 

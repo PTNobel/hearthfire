@@ -4,8 +4,8 @@ import { IMPROVEMENTS, type CheckItem } from './steadingImprovementsData';
 import card from './improvementCard.module.css';
 import styles from './PredefinedImprovementsList.module.css';
 
-const makeReqKeys = (impId: string, blockIdx: number, itemIdx: number, count: number) =>
-  Array.from({ length: count }, (_, i) => `${impId}__req__b${blockIdx}i${itemIdx}__${i}`);
+const makeReqKeys = (impId: string, blockIdx: number, slot: number | string, count: number) =>
+  Array.from({ length: count }, (_, i) => `${impId}__req__b${blockIdx}i${slot}__${i}`);
 
 const ReqCheckItem = ({
   item, keys, checkedValues, onToggle,
@@ -76,7 +76,7 @@ export const PredefinedImprovementsList = ({ improvements, onToggleKey }: Predef
                 return (
                   <div key={`${imp.id}-cb-${blockIdx}`} className={styles.checkList}>
                     {block.items.map((item, itemIdx) => {
-                      const keys = makeReqKeys(imp.id, blockIdx, itemIdx, item.count ?? 1);
+                      const keys = makeReqKeys(imp.id, blockIdx, item.key ?? itemIdx, item.count ?? 1);
                       const checkedValues = keys.map((k) => !!improvements[k]);
                       return (
                       <ReqCheckItem

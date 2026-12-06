@@ -56,6 +56,8 @@ describe('SharedNotes', () => {
     renderNotes();
     await screen.findByRole('textbox', { name: 'Notes' });
     const toolbar = screen.getByRole('toolbar', { name: 'Formatting' });
+    const box = screen.getByRole('textbox', { name: 'Notes' });
+    expect(document.getElementById(toolbar.getAttribute('aria-controls')!)).toBe(box);
     const tabbable = [...toolbar.querySelectorAll('button')].filter((b) => b.tabIndex === 0);
     expect(tabbable).toHaveLength(1);
   });

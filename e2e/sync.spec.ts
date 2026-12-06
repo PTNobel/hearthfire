@@ -71,6 +71,32 @@ test('latest offline typing survives a complete browser restart and syncs once r
   } finally { await context.close(); rmSync(profile, { recursive: true, force: true }); }
 });
 
+test('Burn Brightly deducts XP and updates the original shared roll', async ({ page }) => {
+  await page.addInitScript((gameId) => localStorage.setItem('hearthfire:session-game-id', gameId), id);
+  await page.goto('/game/heavy#pc-playbook');
+  const skip = page.getByRole('link', { name: 'Skip to main content' });
+  await skip.focus();
+  await skip.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+  await expect(page).toHaveURL(/#pc-playbook$/);
+
+  const xp = page.getByLabel('XP', { exact: true });
+  await xp.fill('8');
+  await xp.blur();
+  await page.getByRole('button', { name: 'Basic Moves' }).click();
+  await page.getByRole('button', { name: 'Roll +STR', exact: true }).first().click();
+  const stored = async () => (await getDoc(doc(env.unauthenticatedContext().firestore(), 'games', id))).data()!;
+  await expect.poll(async () => (await stored()).diceRolls?.length).toBe(1);
+  const [original] = (await stored()).diceRolls;
+  await page.getByRole('button', { name: /Burn Brightly/ }).dblclick();
+  await expect(xp).toHaveValue('6');
+  const saved = await stored();
+  expect(saved.characters[0].data.statXp).toBe('6');
+  expect(saved.diceRolls).toEqual([expect.objectContaining({
+    id: original.id, total: original.total + 1, mod: original.mod + 1, burned: true,
+  })]);
+});
+
 test('independent NPC forms merge and a stale form does not restore another deleted NPC', async ({ browser }) => {
   const a = await browser.newContext();
   const b = await browser.newContext();

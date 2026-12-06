@@ -5,7 +5,9 @@ import clsx from 'clsx';
 import { useDebouncedSave } from '@/hooks/useDebouncedSave';
 import { Checkbox, Input, Text, Stack } from '@/components/ui';
 import { PlaybookSection } from '@/components/playbook/PlaybookSection';
-import { STAT_GROUPS } from '@/lib/constants';
+import { STAT_GROUPS, STATS } from '@/lib/constants';
+import { markedMaxHpAdjustment } from '@/lib/consequenceActions';
+import { statCap } from '@/lib/statCap';
 import type { CharacterData } from '@/types';
 import styles from './Stats.module.css';
 
@@ -14,19 +16,26 @@ interface StatBoxProps {
   abbr: string;
   statKey: keyof StatsState;
   value: string;
+  cap: number;
   onChange: (key: keyof StatsState, val: string) => void;
   onBlur: () => void;
 }
 
 const handleStatWheel = (e: React.WheelEvent<HTMLInputElement>) => e.currentTarget.blur();
 
-const StatBox = ({ label, abbr, statKey, value, onChange, onBlur }: StatBoxProps) => {
-  const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const raw = e.target.value;
-    if (raw === '' || raw === '-') { onChange(statKey, raw); return; }
-    const n = parseInt(raw, 10);
-    if (!isNaN(n)) onChange(statKey, String(Math.min(n, 3)));
-  }, [onChange, statKey]);
+const StatBox = ({ label, abbr, statKey, value, cap, onChange, onBlur }: StatBoxProps) => {
+  const handleChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const raw = e.target.value;
+      if (raw === '' || raw === '-') {
+        onChange(statKey, raw);
+        return;
+      }
+      const n = parseInt(raw, 10);
+      if (!isNaN(n)) onChange(statKey, String(Math.min(n, cap)));
+    },
+    [onChange, statKey, cap],
+  );
 
   return (
     <Stack gap={1} align="center">
@@ -36,7 +45,8 @@ const StatBox = ({ label, abbr, statKey, value, onChange, onBlur }: StatBoxProps
         className={styles.statInput}
         type="number"
         value={value}
-        max={3}
+        max={cap}
+        aria-invalid={Number(value) > cap || undefined}
         onChange={handleChange}
         onBlur={onBlur}
         onWheel={handleStatWheel}
@@ -147,7 +157,8 @@ interface StatsProps {
   scoreInstruction?: string;
 }
 
-export const Stats = ({ data, onSave, hpMax, damage = 'd6', scoreInstruction = DEFAULT_SCORE_INSTRUCTION }: StatsProps = {}) => {
+export const Stats = ({ data, onSave, hpMax: baseHpMax, damage = 'd6', scoreInstruction = DEFAULT_SCORE_INSTRUCTION }: StatsProps = {}) => {
+  const hpMax = baseHpMax === undefined ? undefined : baseHpMax + markedMaxHpAdjustment(data?.arcanaMajor);
   const [stats, setStats] = useState<StatsState>(() => statsFromData(data, hpMax));
   const [debilities, setDebilities] = useState<DebilitiesState>(() => debilitiesFromData(data));
 
@@ -253,6 +264,8 @@ export const Stats = ({ data, onSave, hpMax, damage = 'd6', scoreInstruction = D
 
   if (!data || hpMax === undefined) return <PlaybookSection title="Stats" />;
 
+  const cap = statCap(data.typeMoves);
+  const overCap = STATS.some((st) => Number(stats[st.field]) > cap);
   const warn = REQUIRED_STAT_KEYS.some((k) => stats[k] === '');
   const hpLabel = `HP (max ${hpMax})`;
 
@@ -272,7 +285,14 @@ export const Stats = ({ data, onSave, hpMax, damage = 'd6', scoreInstruction = D
 
   return (
     <PlaybookSection title="Stats" warn={warn} warnText="All stat fields must be filled in before play.">
-      <Text color="muted" className={styles.statsInstruction}>{scoreInstruction}</Text>
+      <Text color="muted" className={styles.statsInstruction}>
+        {scoreInstruction}
+      </Text>
+      {overCap && (
+        <Text color="muted" role="status">
+          A stat is above +{cap}. Improved Stat stops at +2; Superior Stat (level 6) allows +3.
+        </Text>
+      )}
       <Stack gap={4}>
         <div className={styles.statRow}>
           {STAT_GROUPS.map((group) => (
@@ -285,6 +305,7 @@ export const Stats = ({ data, onSave, hpMax, damage = 'd6', scoreInstruction = D
                     abbr={f.abbr}
                     statKey={f.field}
                     value={stats[f.field]}
+                    cap={cap}
                     onChange={handleStatChange}
                     onBlur={handleFlush}
                   />

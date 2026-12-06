@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import clsx from 'clsx';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
 import { StarterKit } from '@tiptap/starter-kit';
@@ -138,7 +138,20 @@ export const NotesEditor = ({ html, lock, label, onSave, onClaim, onRefresh, onR
     onClaimRejected: () => setClaimBlocked(true),
   });
 
+  const editorProps = useMemo(() => ({
+    attributes: {
+      id: contentId,
+      class: styles.content,
+      role: 'textbox',
+      'aria-multiline': 'true',
+      'aria-label': label,
+      'aria-readonly': String(othersTyping),
+      'aria-describedby': statusId,
+    },
+  }), [contentId, statusId, label, othersTyping]);
+
   const editor = useEditor({
+    editorProps,
     extensions: EXTENSIONS,
     content: html,
     onUpdate: noteChange,
@@ -155,19 +168,9 @@ export const NotesEditor = ({ html, lock, label, onSave, onClaim, onRefresh, onR
   useEffect(() => {
     editor.setOptions({
       editable: !othersTyping,
-      editorProps: {
-        attributes: {
-          id: contentId,
-          class: styles.content,
-          role: 'textbox',
-          'aria-multiline': 'true',
-          'aria-label': label,
-          'aria-readonly': String(othersTyping),
-          'aria-describedby': statusId,
-        },
-      },
+      editorProps,
     });
-  }, [editor, othersTyping, contentId, statusId, label]);
+  }, [editor, othersTyping, editorProps]);
 
   // Apply remote content only when this tab has nothing of its own in play; a value that lands mid-edit is
   // deferred and applied once the edit settles (see useFirestoreSync).
