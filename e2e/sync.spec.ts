@@ -101,6 +101,49 @@ test('independent NPC forms merge and a stale form does not restore another dele
   } finally { await a.close(); await b.close(); }
 });
 
+test('Undo restores a linked NPC with its relationships and leaves other removals alone', async ({ page }) => {
+  const npc = { id: 'linked', name: 'Mara', notes: 'Scout', relationships: [
+    { id: 'r1', type: 'trusts', targetKind: 'resident', targetId: 'npc-a' },
+  ] };
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const ref = doc(ctx.firestore(), 'games', id);
+    const game = (await getDoc(ref)).data()!;
+    await setDoc(ref, { ...game, steading: { residents: [...game.steading.residents, npc] }, characters: [
+      { id: 'pc-m', name: 'Captain', playbook: 'marshal', level: 1, data: {
+        playbookFeatures: { crewNpcLinks: { '0': npc.id }, followers: [{ id: 'f1', npcId: npc.id }] },
+      } },
+    ] });
+  });
+  await page.addInitScript((gameId) => localStorage.setItem('hearthfire:session-game-id', gameId), id);
+  await page.goto('/game/steading#npcs');
+  await page.getByRole('button', { name: 'Remove NPC B', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove Mara', exact: true }).click();
+  const stored = async () => (await getDoc(doc(env.unauthenticatedContext().firestore(), 'games', id))).data()!;
+  await expect.poll(async () => (await stored()).steading.residents.length).toBe(1);
+  await page.getByRole('region', { name: 'Notifications' }).getByRole('button', { name: 'Undo Removed Mara', exact: true }).click();
+  await expect.poll(async () => (await stored()).steading.residents.map((n: { id: string }) => n.id)).toEqual(['npc-a', npc.id]);
+  const game = await stored();
+  expect(game.steading.residents[1]).toEqual(npc);
+  expect(game.characters[0].data.playbookFeatures).toMatchObject({ crewNpcLinks: { '0': npc.id }, followers: [{ npcId: npc.id }] });
+});
+
+test('seasonal notes persist independently and Undo restores only the selected starting item', async ({ page }) => {
+  await page.addInitScript((gameId) => localStorage.setItem('hearthfire:session-game-id', gameId), id);
+  await page.goto('/game/steading');
+  await page.getByLabel('Spring notes').fill('Mill generates surplus');
+  await page.getByLabel('Winter notes').fill('Orchard stores');
+  await page.getByLabel('Winter notes').blur();
+  await page.getByRole('button', { name: 'Remove Village militia', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove 3 watchtowers', exact: true }).click();
+  await page.getByRole('button', { name: 'Undo Removed Village militia', exact: true }).click();
+  const steading = async () => (await getDoc(doc(env.unauthenticatedContext().firestore(), 'games', id))).data()?.steading;
+  await expect.poll(steading).toMatchObject({ springNotes: 'Mill generates surplus', winterNotes: 'Orchard stores', removedFixedItems: ['3 watchtowers'] });
+  expect(await steading()).not.toHaveProperty('restoredFixedItems');
+  await page.reload();
+  await expect(page.getByLabel('Winter notes')).toHaveValue('Orchard stores');
+  await expect(page.getByRole('button', { name: 'Remove Village militia', exact: true })).toBeVisible();
+});
+
 test('competing edits retain both versions and require an explicit resolution', async ({ browser }, testInfo) => {
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
   try {
@@ -203,6 +246,15 @@ test('shared inventory edits synchronize with character, follower and crew sheet
   await character.getByRole('button', { name: 'Edit Character A’s inventory', exact: true }).click();
   await character.getByRole('checkbox', { name: /Rope/ }).press('Space');
   await expect(sheet.getByRole('checkbox', { name: /Rope/ })).not.toBeChecked();
+  await sheet.getByRole('checkbox', { name: 'Waterskin', exact: true }).check();
+  await sheet.getByRole('button', { name: 'More Waterskin' }).click();
+  await expect(character.getByRole('listitem').filter({ hasText: 'Waterskin ×2' })).toBeVisible();
+  await sheet.getByRole('checkbox', { name: /Whisky/ }).check();
+  await sheet.getByRole('group', { name: 'Whisky', exact: true }).getByRole('button', { name: 'Use 1' }).click();
+  await expect(character.getByRole('listitem').filter({ hasText: '1 of 2 uses left' })).toBeVisible();
+  await sheet.getByRole('checkbox', { name: 'Waterskin', exact: true }).uncheck();
+  await sheet.getByRole('checkbox', { name: 'Waterskin', exact: true }).check();
+  await expect(character.getByRole('listitem').filter({ hasText: /^Waterskin$/ })).toBeVisible();
   await sheet.getByLabel('Other things', { exact: true }).fill('Pack animal at the bridge');
   await sheet.getByLabel('Other things', { exact: true }).blur();
   await expect(character.getByRole('paragraph').filter({ hasText: /^Pack animal at the bridge$/ })).toBeVisible();

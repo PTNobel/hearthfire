@@ -192,6 +192,7 @@ export interface ArcanaMajorEntry {
 
 export interface CharacterData {
   inventoryChecked?: Record<string, boolean>;
+  inventorySmallCounts?: Record<string, number>;
   inventoryUses?: Record<string, number>;
   inventorySmallChecked?: Record<string, boolean>;
   inventorySmallCustom?: { checked: boolean; text: string }[];

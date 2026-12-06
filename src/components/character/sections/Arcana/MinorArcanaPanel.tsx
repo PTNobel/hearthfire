@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, memo, type MutableRefObject } from 'react';
+import { useUndoToast } from '@/hooks/useUndoToast';
 import { Button, Text, Tooltip } from '@/components/ui';
 import { MINOR_ARCANA } from '@/lib/arcana/minor';
 import type { MinorArcanum, ArcanaMinorEntry } from '@/types';
@@ -86,11 +87,18 @@ export const MinorArcanaPanel = ({ arcanaMinor, arcanaMinorRef, saveMinor }: Min
     handleAddMinor(pick);
   }, [handleAddMinor, arcanaMinorRef]);
 
+  const undoToast = useUndoToast();
   const handleRemoveMinor = useCallback(
     (id: string) => {
-      saveMinor(arcanaMinorRef.current.filter((a) => a.id !== id), id);
+      const removed = arcanaMinorRef.current.find((entry) => entry.id === id);
+      if (!removed) return;
+      saveMinor(arcanaMinorRef.current.filter((entry) => entry.id !== id), id);
+      undoToast(`Removed ${MINOR_ARCANA.find((arcanum) => arcanum.id === id)?.name ?? 'arcanum'}`, () => {
+        const current = arcanaMinorRef.current;
+        if (!current.some((entry) => entry.id === id)) saveMinor([...current, removed]);
+      });
     },
-    [saveMinor, arcanaMinorRef],
+    [saveMinor, arcanaMinorRef, undoToast],
   );
 
   const handleToggleRequirement = useCallback(

@@ -3,5 +3,17 @@
 /* Small items */
 .smallItemRow {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}
+
+.controls {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+}
+
+.srOnly {
+  composes: srOnly from '@/components/ui/field.module.css';
 }

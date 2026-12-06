@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useId, memo } from 'react';
+import { useUndoToast } from '@/hooks/useUndoToast';
 import clsx from 'clsx';
 import { Button } from '@/components/ui';
 import { Icon } from '@/components/ui';
@@ -250,9 +251,18 @@ export const RepeaterField = (props: RepeaterFieldProps) => {
         : { id, variant: 'plain', text: '' };
     update([...localRef.current, item]);
   }, [update, localRef]);
+  const undoToast = useUndoToast();
   const handleRemove = useCallback((id: number) => {
-    update(localRef.current.filter((r) => r.id !== id), true);
-  }, [update, localRef]);
+    const index = localRef.current.findIndex((row) => row.id === id);
+    const removed = localRef.current[index];
+    if (!removed) return;
+    update(localRef.current.filter((row) => row.id !== id), true);
+    undoToast(`Removed ${removed.text || itemLabel.toLowerCase()}`, () => {
+      const rows = [...localRef.current];
+      rows.splice(index, 0, { ...removed, id: nextId.current++ });
+      update(rows, true);
+    });
+  }, [itemLabel, update, localRef, undoToast]);
 
   const handleFocusConsumed = useCallback(() => setPendingFocusId(null), []);
 

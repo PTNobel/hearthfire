@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useMemo } from 'react';
+import { useUndoToast } from '@/hooks/useUndoToast';
 import { Text, Button } from '@/components/ui';
 import type { DropdownGroup } from '@/components/ui';
 import { useOptimisticField } from '@/hooks/useOptimisticField';
@@ -61,9 +62,15 @@ const NpcSection = ({ title, kind, description, npcs, onUpdate, onToggleDead, re
       : [...current, { ...editNpc, ...form }], undefined, { ...editNpc, ...original });
   }, [onUpdate, editNpc]);
 
+  const undoToast = useUndoToast();
   const handleRemove = useCallback((id: string) => {
-    onUpdate((current) => current.filter((n) => n.id !== id), id);
-  }, [onUpdate]);
+    const removed = npcs.find((npc) => npc.id === id);
+    if (!removed) return;
+    onUpdate((current) => current.filter((npc) => npc.id !== id), id);
+    undoToast(`Removed ${removed.name}`, () => {
+      onUpdate((current) => current.some((npc) => npc.id === id) ? current : [...current, removed]);
+    });
+  }, [npcs, onUpdate, undoToast]);
 
   return (
     <div className={styles.section}>

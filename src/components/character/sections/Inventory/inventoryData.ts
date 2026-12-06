@@ -41,18 +41,19 @@ export const MAIN_ITEMS: MainItem[] = [
 ];
 
 export interface SmallItem {
+  uses?: number;
   id: string;
   label: string;
 }
 
 export const SMALL_ITEMS: SmallItem[] = [
   { id: 'knife', label: '**Knife** or dagger, iron *(hand)*' },
-  { id: 'sling', label: '**Sling** *(near, reload, awkward, ○ low ammo, ○ all out)*' },
+  { id: 'sling', uses: 2, label: '**Sling** *(near, reload, awkward, ○ low ammo, ○ all out)*' },
   { id: 'rushlight', label: '**Rushlight** *(lasts ~15-30 minutes, hand, crude)*' },
   { id: 'tinderbox', label: '**Tinderbox** *(slow)*' },
   { id: 'needle-thread', label: '**Needle & thread**' },
   { id: 'handful-coppers', label: '**Handful of coppers**' },
-  { id: 'whisky', label: '**Whisky**, skin *(○○ uses)*' },
+  { id: 'whisky', uses: 2, label: '**Whisky**, skin *(○○ uses)*' },
   { id: 'awl', label: '**Awl**' },
   { id: 'bowstring', label: '**Bowstring**' },
   { id: 'chalk', label: '**Chalk**' },

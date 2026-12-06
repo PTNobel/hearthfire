@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Heading, Text, Input } from '@/components/ui';
 import { useOptimisticField } from '@/hooks/useOptimisticField';
 import { useLatest } from '@/hooks/useLatest';
+import { useRemovedFixedItems } from './useRemovedFixedItems';
 import { ImprovementList } from './ImprovementList';
 import type { SteadingData } from '@/types';
 import styles from './SteadingAssets.module.css';
@@ -92,10 +93,7 @@ export const SteadingAssets = ({ steading, onSave }: SteadingAssetsProps) => {
     (next: string[]) => onSave({ assetsList: next }),
   );
 
-  const { value: localRemovedFixed, save: saveRemovedFixed } = useOptimisticField(
-    removedFixedItems,
-    (next: string[]) => onSave({ removedFixedItems: next }),
-  );
+  const { localRemovedFixed, handleRemoveFixed } = useRemovedFixedItems(removedFixedItems ?? [], onSave);
 
   const firestoreCurrency = useMemo<Record<CurrencyKey, number>>(
     () => ({ silverPurses, silverHandfuls, silverCoins, goldPurses, goldHandfuls, goldCoins }),
@@ -129,10 +127,7 @@ export const SteadingAssets = ({ steading, onSave }: SteadingAssetsProps) => {
   }, [improvementItems]);
 
   const handleSaveList = useCallback((items: string[]) => saveAssetsList(() => items), [saveAssetsList]);
-  const handleRemoveFixed = useCallback(
-    (label: string) => saveRemovedFixed((current) => current.includes(label) ? current : [...current, label]),
-    [saveRemovedFixed],
-  );
+
   const handleCurrencySave = useCallback((key: CurrencyKey, v: number) => {
     saveCurrency((c) => ({ ...c, [key]: v }), key);
   }, [saveCurrency]);

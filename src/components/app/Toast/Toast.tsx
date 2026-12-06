@@ -6,7 +6,7 @@ import { Icon } from '@/components/ui';
 import { Text } from '@/components/ui';
 import { useActiveNotificationTarget } from '@/hooks/useNotificationTarget';
 import { generateId } from '@/lib/id';
-import { ToastContext, type ToastVariant } from './ToastContext';
+import { ToastContext, type ToastVariant, type UndoAction } from './ToastContext';
 import styles from './Toast.module.css';
 
 interface ToastItem {
@@ -14,6 +14,7 @@ interface ToastItem {
   message: string;
   variant: ToastVariant;
   exiting: boolean;
+  undo?: UndoAction;
 }
 
 const AUTO_DISMISS_MS = 5000;
@@ -33,6 +34,14 @@ const ToastEntry = ({
   const cx = clsx(styles.toast, styles[item.variant], item.exiting && styles.exiting);
   const iconCx = clsx(styles.icon, styles[item.variant]);
   const handleDismissItem = useCallback(() => onDismiss(item.id), [onDismiss, item.id]);
+  useEffect(() => {
+    const signal = item.undo?.signal;
+    if (!signal) return;
+    if (signal.aborted) handleDismissItem();
+    else signal.addEventListener('abort', handleDismissItem);
+    return () => signal.removeEventListener('abort', handleDismissItem);
+  }, [item.undo, handleDismissItem]);
+
   const handlePause = useCallback(() => onPause(item.id), [onPause, item.id]);
   const handleResume = useCallback(() => onResume(item.id), [onResume, item.id]);
   const iconName = ({ error: 'warning', success: 'check', info: 'info' } as const)[item.variant];
@@ -40,6 +49,7 @@ const ToastEntry = ({
   // by the persistent polite live region in ToastProvider instead of a role/aria-live
   // on this node — a live region mounted together with its own text isn't reliably
   // announced, so this visual toast stays silent for screen readers by design.
+  const undo = item.undo;
   const isError = item.variant === 'error';
 
   return (
@@ -54,6 +64,15 @@ const ToastEntry = ({
     >
       <Icon name={iconName} size="small" className={iconCx} />
       <Text as="span" size="xs" className={styles.body}>{item.message}</Text>
+      {undo && (
+        <Button size="sm" variant="secondary" aria-label={`Undo ${item.message}`} disabled={item.exiting || undo.signal.aborted}
+          onClick={() => {
+            handleDismissItem();
+            if (!undo.signal.aborted) undo.run();
+          }}>
+          Undo
+        </Button>
+      )}
       <Button
         variant="ghost"
         size="sm"
@@ -77,7 +96,7 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
   const timers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   // Dedupe key (`variant:message`) per visible toast id, so repeated identical
   // notifications (e.g. one failed save per field while offline) don't stack.
-  const visibleKeys = useRef<Map<string, string>>(new Map());
+  const visibleKeys = useRef<Map<string, string | undefined>>(new Map());
   const pausedIds = useRef(new Set<string>());
   const exitingIds = useRef(new Set<string>());
 
@@ -94,10 +113,10 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
     timers.current.set(id, removeTimer);
   }, []);
 
-  const addToast = useCallback((message: string, variant: ToastVariant = 'info') => {
+  const addToast = useCallback((message: string, variant: ToastVariant = 'info', undo?: UndoAction) => {
     const dedupeKey = `${variant}:${message}`;
     for (const [existingId, key] of visibleKeys.current) {
-      if (key === dedupeKey) {
+      if (!undo && key === dedupeKey) {
         // Same message already showing — restart its dismiss timer so the
         // warning stays up while the condition persists, without stacking.
         const existingTimer = timers.current.get(existingId);
@@ -112,20 +131,21 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
       }
     }
     const id = generateId();
-    visibleKeys.current.set(id, dedupeKey);
-    setToasts((prev) => [...prev, { id, message, variant, exiting: false }]);
-    const timer = setTimeout(() => startExit(id), AUTO_DISMISS_MS);
-    timers.current.set(id, timer);
+    visibleKeys.current.set(id, undo ? undefined : dedupeKey);
+    setToasts((prev) => [...prev, { id, message, variant, undo, exiting: false }]);
+    if (!undo) timers.current.set(id, setTimeout(() => startExit(id), AUTO_DISMISS_MS));
     // Errors get their own role="alert" on the visual toast, which announces on
     // insertion — routing them through here too would double-announce.
     if (variant !== 'error') {
       // Force a change even if the same message repeats back-to-back, so screen
       // readers re-announce it instead of seeing an unchanged text node.
-      setAnnouncement((prev) => (prev === message ? `${message} ` : message));
+      const announcement = undo ? `${message}. Undo available.` : message;
+      setAnnouncement((prev) => (prev === announcement ? `${announcement} ` : announcement));
     }
   }, [startExit]);
 
   const handleDismiss = useCallback((id: string) => {
+    if (exitingIds.current.has(id)) return;
     const existing = timers.current.get(id);
     if (existing) clearTimeout(existing);
     startExit(id);
@@ -138,6 +158,7 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
     // runs it marks the id as exiting, and the timer under this id is its removal
     // timer. Clearing that would strand the toast in the DOM forever.
     if (!visibleKeys.current.has(id) || exitingIds.current.has(id)) return;
+    if (!visibleKeys.current.get(id)) return; // Undo stays available until used or dismissed.
     pausedIds.current.add(id);
     const existing = timers.current.get(id);
     if (existing) clearTimeout(existing);
@@ -146,7 +167,7 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
   const resumeToast = useCallback((id: string) => {
     // Only restart for toasts that are still visible (not already exiting).
     if (!visibleKeys.current.has(id) || exitingIds.current.has(id)) return;
-    pausedIds.current.delete(id);
+    if (!pausedIds.current.delete(id)) return;
     // Clear any existing timer first so rapid focus/blur can't leave concurrent
     // timeouts racing to dismiss the same toast.
     const existing = timers.current.get(id);

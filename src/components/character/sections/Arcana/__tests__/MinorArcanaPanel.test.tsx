@@ -22,7 +22,7 @@ const renderPanel = (entries: ArcanaMinorEntry[]) => {
   renderWithProviders(
     <MinorArcanaPanel arcanaMinor={entries} arcanaMinorRef={ref} saveMinor={saveMinor} />,
   );
-  return { saveMinor };
+  return { saveMinor, ref };
 };
 
 // An unrelated entry carried alongside the one under test: every handler rewrites the whole array,
@@ -52,6 +52,16 @@ describe('MinorArcanaPanel add', () => {
     const [entry] = saveMinor.mock.calls[0][0];
     expect(entry).not.toHaveProperty('followerLoyalty');
   });
+});
+
+it('restores the removed arcanum with its marks and keeps later additions', () => {
+  const removed = { id: FLUTE, marksValue: 2, requirementsChecked: { req0: true } };
+  const { saveMinor, ref } = renderPanel([removed]);
+  fireEvent.click(screen.getByRole('button', { name: /remove a cracked flute/i }));
+  expect(saveMinor).toHaveBeenLastCalledWith([], FLUTE);
+  ref.current = [otherEntry];
+  fireEvent.click(screen.getByRole('button', { name: /undo removed a cracked flute/i }));
+  expect(saveMinor).toHaveBeenLastCalledWith([otherEntry, removed]);
 });
 
 describe('MinorArcanaPanel marks', () => {

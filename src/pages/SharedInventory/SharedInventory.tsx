@@ -31,7 +31,15 @@ const CharacterGearSummary = ({ character }: { character: Character }) => {
   const weights = useArcanaWeights(data?.arcanaMinor ?? [], data?.arcanaMajor ?? []);
   const labels = [
     ...MAIN_ITEMS.filter((item) => data?.inventoryChecked?.[item.id]).map((item) => item.label),
-    ...SMALL_ITEMS.filter((item) => data?.inventorySmallChecked?.[item.id]).map((item) => item.label),
+    ...SMALL_ITEMS.filter((item) => data?.inventorySmallChecked?.[item.id]).map((item) => {
+      if (item.uses !== undefined) {
+        const used = data?.inventoryUses?.[item.id] ?? 0;
+        if (item.id === 'sling') return `**Sling** (${['plenty of ammo', 'low ammo', 'all out'][used] ?? 'all out'})`;
+        return `${item.label} — ${Math.max(0, item.uses - used)} of ${item.uses} uses left`;
+      }
+      const count = data?.inventorySmallCounts?.[item.id] ?? 1;
+      return count > 1 ? `${item.label} ×${count}` : item.label;
+    }),
     ...(data?.inventoryPossessions ?? []).filter((item) => item.checked && item.text).map((item) => item.text),
     ...(data?.inventorySmallCustom ?? []).filter((item) => item.checked && item.text).map((item) => item.text),
     ...(data?.arcanaMinor ?? []).filter((item) => item.carried).map((item) => `${weights?.minor[item.id]?.name ?? item.id} (arcanum)`),

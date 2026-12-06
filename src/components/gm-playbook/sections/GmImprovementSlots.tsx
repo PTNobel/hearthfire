@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react';
+import { useUndoToast } from '@/hooks/useUndoToast';
 import clsx from 'clsx';
 import { Button, Heading, Text, Checkbox, Input, Radio, RadioGroup } from '@/components/ui';
 import { useOptimisticField } from '@/hooks/useOptimisticField';
@@ -181,10 +182,15 @@ export const GmImprovementSlots = ({ gmImprovements, onSave }: GmImprovementSlot
     saveSlots((prev) => [...prev, makeEmptyGmImprovement()]);
   }, [saveSlots]);
 
+  const undoToast = useUndoToast();
   const handleRemove = useCallback((index: number) => {
-    const removedId = localSlotsRef.current[index]?.id;
-    saveSlots((prev) => prev.filter((_, i) => i !== index), removedId);
-  }, [saveSlots, localSlotsRef]);
+    const removed = localSlotsRef.current[index];
+    if (!removed) return;
+    saveSlots((current) => current.filter((slot) => slot.id !== removed.id), removed.id);
+    undoToast(`Removed ${removed.title || 'improvement'}`, () => {
+      saveSlots((current) => current.some((slot) => slot.id === removed.id) ? current : [...current, removed]);
+    });
+  }, [saveSlots, localSlotsRef, undoToast]);
 
   return (
     <div className={styles.gmSlots}>

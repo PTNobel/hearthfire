@@ -43,6 +43,7 @@ export const parseCharacterData = (v: unknown): CharacterData | undefined => {
   const r = v;
   return {
     inventoryChecked: filterRecordByType(r.inventoryChecked, isBoolean),
+    inventorySmallCounts: filterRecordByType(r.inventorySmallCounts, (v): v is number => isNumber(v) && Number.isSafeInteger(v) && v >= 1),
     inventoryUses: filterRecordByType(r.inventoryUses, isNumber),
     inventorySmallChecked: filterRecordByType(r.inventorySmallChecked, isBoolean),
     inventorySmallCustom: filterByType(r.inventorySmallCustom, (x): x is { checked: boolean; text: string } =>
@@ -182,6 +183,10 @@ export const parseSteading = (raw: unknown): SteadingData | undefined => {
   const r = raw;
   return {
     size: VALID_SIZES.has(r.size as string) ? r.size as SteadingData['size'] : undefined,
+    springNotes: isString(r.springNotes) ? r.springNotes : undefined,
+    summerNotes: isString(r.summerNotes) ? r.summerNotes : undefined,
+    autumnNotes: isString(r.autumnNotes) ? r.autumnNotes : undefined,
+    winterNotes: isString(r.winterNotes) ? r.winterNotes : undefined,
     fortunes: num(r.fortunes),
     population: num(r.population),
     prosperity: num(r.prosperity),
