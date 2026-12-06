@@ -28,4 +28,10 @@ Last reviewed on 2026-12-06 through [`gvorbeck/dice-jar@9ffd40d`](https://github
 
 Smaller differences at this checkpoint include the missing Book 1 p. 508 citation for *Seasons Change*, a message for slow game loads, distinct tab titles for load errors and missing games, and upstream input limits of 100 characters for names and 500 for dice notation.
 
+## Repository and deployment differences
+
+- The bug-report banner and save-error message still point to the archived `gvorbeck/hearthfire` issue tracker. Give players a working destination for fork-specific reports.
+- The [fork license](LICENSE) says CC BY-SA 4.0. The upstream monorepo has an [MIT code license](https://github.com/gvorbeck/dice-jar/blob/9ffd40de5bea9213c821c4e6e004f480cb651ad7/LICENSE) and a [Stonetop-specific notice](https://github.com/gvorbeck/dice-jar/blob/9ffd40de5bea9213c821c4e6e004f480cb651ad7/apps/stonetop/NOTICE) covering game content and artwork.
+- Upstream has optional Firebase App Check, a billing shutoff function, and site-wide announcements. These are deployment choices for the operator. [Upstream deployment notes](https://github.com/gvorbeck/dice-jar/blob/9ffd40de5bea9213c821c4e6e004f480cb651ad7/apps/stonetop/README.md)
+
 For the next review, [compare the checkpoint with upstream `dev`](https://github.com/gvorbeck/dice-jar/compare/9ffd40de5bea9213c821c4e6e004f480cb651ad7...dev), including changes to shared packages used by Stonetop. Advance the checkpoint and comparison link after review. Record ports in their PRs and update this table when an intentional difference changes.
