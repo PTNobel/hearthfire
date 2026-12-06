@@ -57,7 +57,7 @@ const parseBands = (text: string): RollBand[] => {
   }
   for (const [, hi] of text.matchAll(BAND_MISS_RE)) {
     const max = Number(hi);
-    add({ label: `${hi}-`, min: 0, max });
+    add({ label: `${hi}-`, min: -Infinity, max });
   }
 
   return [...byLabel.values()].sort((a, b) => b.min - a.min);

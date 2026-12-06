@@ -5,7 +5,7 @@ export default mergeConfig(viteConfig, defineConfig({
   test: {
     // Node's built-in test runner handles scripts/render-firestore-rules.test.mjs.
     // Do not let Vitest collect that file as an empty Vitest test suite.
-    include: ['src/**/*.{test,spec}.{js,jsx,ts,tsx}'],
+    include: ['src/**/*.{test,spec}.{js,jsx,ts,tsx}', 'scripts/**/*.test.ts'],
     environment: 'jsdom',
     // Avoid oversubscribing jsdom and starving lazy imports on small CI hosts.
     maxWorkers: 2,

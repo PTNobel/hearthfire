@@ -8,7 +8,7 @@ import type { CharacterData, RollBand } from '@/types';
 const BANDS: RollBand[] = [
   { label: '10+', min: 10, max: null },
   { label: '7-9', min: 7, max: 9 },
-  { label: '6-', min: 0, max: 6 },
+  { label: '6-', min: -Infinity, max: 6 },
 ];
 
 // Force a fixed sequence of d6 values (Math.random returns [0,1); (v*6|0)+1 gives the face).

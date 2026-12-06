@@ -5,7 +5,7 @@ import type { CharacterData, RollBand } from '@/types';
 const BANDS: RollBand[] = [
   { label: '10+', min: 10, max: null },
   { label: '7-9', min: 7, max: 9 },
-  { label: '6-', min: 0, max: 6 },
+  { label: '6-', min: -Infinity, max: 6 },
 ];
 
 afterEach(() => vi.restoreAllMocks());
@@ -129,6 +129,7 @@ describe('bandFor', () => {
     [7, '7-9'],
     [6, '6-'],
     [2, '6-'],
+    [-1, '6-'],
   ])('total %i lands in %s', (total, label) => {
     expect(bandFor(total, BANDS)?.label).toBe(label);
   });
