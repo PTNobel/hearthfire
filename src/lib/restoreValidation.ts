@@ -9,6 +9,7 @@ export const restoreProblem = (game: unknown): string | undefined => {
   if (!Array.isArray(game.characters) || game.characters.length > 20) return 'Expected a character list with at most 20 entries.';
   if (game.diceRolls !== undefined && !Array.isArray(game.diceRolls)) return 'Expected a list of dice rolls.';
 
+  const playbooks = new Set<string>();
   for (const [kind, entries] of [['character', game.characters], ['roll', game.diceRolls ?? []]] as const) {
     const ids = new Set<string>();
     for (const [index, entry] of entries.entries()) {
@@ -21,6 +22,9 @@ export const restoreProblem = (game: unknown): string | undefined => {
             (entry.data != null && !isPlainObject(entry.data))) {
           return `Invalid ${label}: check name, playbook, level and sheet data.`;
         }
+        const playbook = String(entry.playbook);
+        if (playbooks.has(playbook)) return `Invalid ${label}: duplicate playbook.`;
+        playbooks.add(playbook);
       } else if (!parseDiceRolls([entry])?.length) {
         return `Invalid ${label}: check dice and roll fields.`;
       }

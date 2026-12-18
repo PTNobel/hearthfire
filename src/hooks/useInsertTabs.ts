@@ -1,4 +1,5 @@
-import { useState, useCallback, useMemo } from 'react';
+import { sameValue } from '@/lib/syncChanges';
+import { useState, useCallback, useMemo, useRef } from 'react';
 import { useToast } from '@/components/app';
 import { INSERT_TABS, getInsertTab, type InsertOption } from '@/lib/insertTabs';
 import type { Character, CharacterData } from '@/types';
@@ -14,14 +15,16 @@ export const useInsertTabs = (
 ) => {
   const { addToast } = useToast();
   const [addTabOpen, setAddTabOpen] = useState(false);
+  const removalBase = useRef(character.data);
   const [removeInsert, setRemoveInsert] = useState<InsertOption | null>(null);
 
   const handleOpenAddTab = useCallback(() => setAddTabOpen(true), []);
   const handleCloseAddTab = useCallback(() => setAddTabOpen(false), []);
 
   const handleRequestRemoveInsert = useCallback((insert: InsertOption) => {
+    removalBase.current = character.data;
     setRemoveInsert(insert);
-  }, []);
+  }, [character.data]);
 
   const removeInsertHandlers = useMemo(
     () => Object.fromEntries(INSERT_TABS.map(({ id }) => [id, () => handleRequestRemoveInsert(id)])),
@@ -39,6 +42,12 @@ export const useInsertTabs = (
     // deleted, not just omitted — updateCharacterData's merge is additive, so an omitted key
     // survives the spread and reappears from the freshly-read doc (issue #241).
     const deleteFeatureKeys = getInsertTab(removeInsert)?.deleteFeatureKeys;
+    if (deleteFeatureKeys?.some((key) => !sameValue(
+      removalBase.current?.playbookFeatures?.[key], character.data?.playbookFeatures?.[key],
+    ))) {
+      setRemoveInsert(null);
+      throw new Error('The insert changed. Review it before removing it.');
+    }
     if (deleteFeatureKeys?.length) patch.deleteFeatureKeys = [...deleteFeatureKeys];
     await onSave(patch);
     setActiveIndex(0);

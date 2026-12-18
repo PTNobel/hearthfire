@@ -24,6 +24,16 @@ const mount = (followers: FollowerData[] = []) => {
 };
 
 describe('Followers linked to shared NPCs', () => {
+  it('keeps unrecognized properties, extra moves and extra gear when editing notes', async () => {
+    const incoming = { ...follower, futureField: 'keep', moves: ['A', 'B', 'C', 'D'],
+      gear: Array.from({ length: 7 }, (_, i) => ({ checked: true, text: 'Item ' + i, weight: 1 as const })) };
+    const { onSave } = mount([incoming]);
+    await userEvent.setup().type(screen.getByLabelText('Follower 1 notes'), '!');
+    expect(onSave.mock.lastCall![0].playbookFeatures.followers[0]).toMatchObject({
+      ...incoming, notes: 'Follower notes!',
+    });
+  });
+
   it('adds an existing resident or neighbor without creating a duplicate NPC', async () => {
     const { onSave, create } = mount();
     await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Add existing NPC as follower' }), 'npc-2');

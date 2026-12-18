@@ -48,6 +48,7 @@ const normalizeFollower = (
   raw: Partial<FollowerData> | undefined,
   id: string,
 ): FollowerData => ({
+  ...raw,
   id,
   ...(raw?.npcId ? { npcId: raw.npcId } : {}),
   name: raw?.name ?? "",
@@ -59,11 +60,11 @@ const normalizeFollower = (
   exceptional: raw?.exceptional ?? false,
   group: raw?.group ?? false,
   instinct: raw?.instinct ?? "",
-  moves: Array.from({ length: MOVES_COUNT }, (_, i) => raw?.moves?.[i] ?? ""),
+  moves: Array.from({ length: Math.max(MOVES_COUNT, raw?.moves?.length ?? 0) }, (_, i) => raw?.moves?.[i] ?? ""),
   cost: raw?.cost ?? "",
   loyalty: raw?.loyalty ?? 0,
   gear: Array.from(
-    { length: GEAR_SINGLE_COUNT + GEAR_DOUBLE_COUNT },
+    { length: Math.max(GEAR_SINGLE_COUNT + GEAR_DOUBLE_COUNT, raw?.gear?.length ?? 0) },
     (_, i) => raw?.gear?.[i] ?? emptyGear()[i],
   ),
   notes: raw?.notes ?? "",

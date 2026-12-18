@@ -17,6 +17,15 @@ const typeInto = (value: string) => ({ target: { value } }) as React.ChangeEvent
 afterEach(() => { vi.clearAllMocks(); });
 
 describe('useTrackedField', () => {
+  it('reflects a remote HP change and does not overwrite it on blur', () => {
+    const flush = vi.fn<FlushDebounce>().mockResolvedValue(undefined);
+    const { result, rerender } = renderHook((hp: string) => useTrackedField(hp, 'crewHp', vi.fn(), flush), { initialProps: '6' });
+    rerender('2');
+    expect(result.current.value).toBe('2');
+    act(() => result.current.handleBlur());
+    expect(flush).not.toHaveBeenCalled();
+  });
+
   it('hands useCrewSave an onError callback that toasts', () => {
     const saveDebounced = vi.fn<SaveDebounced>();
     const flushDebounce = vi.fn<FlushDebounce>().mockResolvedValue(undefined);

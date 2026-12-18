@@ -108,6 +108,20 @@ describe('useInsertTabs — handleAddInsert', () => {
 });
 
 describe('useInsertTabs — handleConfirmRemoveInsert', () => {
+  it('requires a new confirmation if another player added a follower', async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    const { result, rerender } = renderHook((pc: Character) => useInsertTabs(pc, save, NON_INSERT_TAB_COUNT, vi.fn()), {
+      initialProps: makeCharacter({ inserts: ['Followers'] }),
+    });
+    act(() => result.current.handleRequestRemoveInsert('Followers'));
+    rerender(makeCharacter({ inserts: ['Followers'], playbookFeatures: { followers: [{ id: 'f1', name: 'Ada' }] } }));
+    await act(async () => {
+      await expect(result.current.handleConfirmRemoveInsert()).rejects.toThrow(/changed/);
+    });
+    expect(save).not.toHaveBeenCalled();
+    expect(result.current.removeInsert).toBeNull();
+  });
+
   it('does nothing when no insert is pending removal', async () => {
     const { hook, onSave } = setup({ inserts: ['Ghost'] });
 

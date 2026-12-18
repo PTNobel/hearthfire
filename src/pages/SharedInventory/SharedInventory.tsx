@@ -61,7 +61,7 @@ const CharacterGearSummary = ({ character }: { character: Character }) => {
 const FollowerGear = ({ follower, name, followers, onSave }: { follower: FollowerData; name: string; followers: FollowerData[]; onSave: SaveData }) => {
   const { addToast } = useToast();
   const headingId = useId();
-  const gear = Array.from({ length: 6 }, (_, i) => follower.gear?.[i] ?? { checked: false, text: '', weight: (i < 3 ? 1 : 2) as 1 | 2 });
+  const gear = Array.from({ length: Math.max(6, follower.gear?.length ?? 0) }, (_, i) => follower.gear?.[i] ?? { checked: false, text: '', weight: (i < 3 ? 1 : 2) as 1 | 2 });
   const change = (index: number, patch: { checked?: boolean; text?: string }) => {
     const nextGear = gear.map((item, i) => i === index ? { ...item, ...patch } : item);
     void onSave({ playbookFeatures: { followers: followers.map((item) => item.id === follower.id ? { ...item, gear: nextGear } : item) } },
