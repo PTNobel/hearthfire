@@ -67,6 +67,12 @@ export const DurableSaveStatus = ({ store, online }: { store: GameSync; online: 
       <Heading as="h2" size="sm" id={headingId}>{label}</Heading>
       <Text>{state.storageError || queue.error || state.error || (hasDraft ? 'Your changes are saved in this browser and waiting to sync.'
         : fieldStatus?.pendingEdits ? 'An open form has unsaved changes.' : 'All submitted changes have synced.')}</Text>
+      {queue.retryable && queue.error && online && <Text>Retrying automatically.</Text>}
+      {queue.lastFailure && (
+        <Text color="muted" size="sm">
+          Last sync error at {new Date(queue.lastFailure.at).toLocaleString()} · {queue.lastFailure.code}
+        </Text>
+      )}
       {error && <p role="alert">{error}</p>}
       {conflict && <>
         <Text>Review both versions before applying your changes.</Text>

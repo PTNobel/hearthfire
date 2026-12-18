@@ -25,6 +25,7 @@ export interface DraftQueue {
   conflict?: DraftEdit;
   error?: string;
   retryable?: boolean;
+  lastFailure?: { code: string; at: number };
   lastSavedAt?: number;
   // Stored separately, so accepting a keystroke does not rewrite the game.
   cachedGame?: Record<string, unknown> | null;
