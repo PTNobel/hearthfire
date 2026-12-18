@@ -27,7 +27,7 @@ export interface UseGameResult {
   updateCrewNpc: (npcId: string, before: SteadingNpcForm, after: SteadingNpcForm) => Promise<void>;
   addCharacter: (character: Character) => Promise<void>;
   removeCharacter: (characterId: string) => Promise<void>;
-  reorderCharacters: (characters: Character[]) => Promise<void>;
+  reorderCharacters: (characters: Character[], original?: Character[]) => Promise<void>;
   logRoll: (roll: LoggedRoll) => Promise<void>;
   updateNotes: (key: string, html: string) => Promise<void>;
   claimNotesLock: (key: string) => Promise<boolean>;
@@ -77,7 +77,10 @@ export const useGame = (gameId: string): UseGameResult => {
     return edit(['characters', { id: character.id }], existing, existing ?? stripUndefined(character), 'Add character');
   }, [game, edit]);
   const removeCharacter = useCallback((id: string) => edit(['characters', { id }], game?.characters.find((c) => c.id === id), undefined, 'Remove character'), [game, edit]);
-  const reorderCharacters = useCallback((characters: Character[]) => edit([], undefined, undefined, 'Character order', { order: characters.map((c) => c.id) }), [edit]);
+  const reorderCharacters = useCallback((characters: Character[], original?: Character[]) =>
+    edit([], undefined, undefined, 'Character order', {
+      order: characters.map((c) => c.id), orderBefore: original?.map((c) => c.id),
+    }), [edit]);
   const updateCharacterName = useCallback((id: string, name: string) =>
     edit(['characters', { id }, 'name'], game?.characters.find((c) => c.id === id)?.name, name, 'Character name'), [game, edit]);
 

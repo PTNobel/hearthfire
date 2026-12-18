@@ -1,6 +1,6 @@
 import { useId, useState, useSyncExternalStore } from 'react';
 import { Button, Heading, Input, Modal, Text } from '@/components/ui';
-import { conflictReview, crewLinkError, type GameSync } from '@/lib/gameSync';
+import { conflictReview, assignmentError, type GameSync } from '@/lib/gameSync';
 import { applyChanges, missingParent, pathLabel, readPath, type PathPart } from '@/lib/syncChanges';
 import { isPlainObject } from '@/lib/typeGuards';
 import { useSaveStatusOptional } from './SaveStatusContext';
@@ -43,7 +43,9 @@ export const DurableSaveStatus = ({ store, online }: { store: GameSync; online: 
   const remote = store.getRemote();
   const { conflict, pending: remainingDrafts } = conflictReview(queue);
   const deleted = conflict?.changes.some((change) => missingParent(remote, change.path));
-  const invalidLink = conflict && crewLinkError(applyChanges(remote, conflict.changes), conflict.changes);
+  const invalidAssignment = conflict && assignmentError(applyChanges(remote, conflict.changes), conflict.changes);
+  const roster = Array.isArray(remote?.characters) ? remote.characters : [];
+  const orderNames = (ids: string[]) => ids.map((id) => roster.find((c) => c.id === id)?.name || id).join(' → ');
   const resolve = async (keepMine: boolean) => {
     setResolving(true);
     try { await store.resolveConflict(keepMine, remote, conflict); setError(null); }
@@ -79,6 +81,11 @@ export const DurableSaveStatus = ({ store, online }: { store: GameSync; online: 
         <Text>Review both versions before applying your changes.</Text>
         {queue.pending.length > remainingDrafts.length && <Text>Your version includes your latest notes.</Text>}
         {remainingDrafts.length > 0 && <Text>Other edits are still waiting to sync.</Text>}
+        {conflict.order && <div className={styles.comparison}>
+          <Heading as="h3" size="sm">Character order</Heading>
+          <Text>Shared · {orderNames(roster.map((c) => c.id))}</Text>
+          <Text>Yours · {orderNames(conflict.order)}</Text>
+        </div>}
         {conflict.changes.map((change, index) => <div className={styles.comparison} key={`${pathLabel(change.path)}-${index}`}>
           <Heading as="h3" size="sm">{fieldLabel(remote, change.path)}</Heading>
           <Input multiline readOnly rows={3} label="Shared version" value={displayValue(readPath(remote, change.path))} />
@@ -89,7 +96,7 @@ export const DurableSaveStatus = ({ store, online }: { store: GameSync; online: 
           : 'This change can’t be applied here. Download your draft to recover it.'}</Text>}
         <div className={styles.actions}>
           <Button variant="secondary" disabled={resolving} onClick={() => { void resolve(false); }}>Keep shared version</Button>
-          <Button variant="primary" disabled={resolving || !!invalidLink || deleted || !!conflict.restore || !!conflict.deltas} onClick={() => { void resolve(true); }}>Apply my changes</Button>
+          <Button variant="primary" disabled={resolving || !!invalidAssignment || deleted || !!conflict.restore || !!conflict.deltas} onClick={() => { void resolve(true); }}>Apply my changes</Button>
         </div>
       </>}
       <div className={styles.actions}>

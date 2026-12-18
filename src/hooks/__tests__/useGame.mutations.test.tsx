@@ -182,9 +182,43 @@ describe('useGame mutations', () => {
     const { result } = renderGame();
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    await act(async () => { await syncWrite(result.current.addCharacter(char('b'))); });
+    await act(async () => { await syncWrite(result.current.addCharacter(char('b', { playbook: 'marshal' }))); });
     const stored = firestoreStore.get(GAME_PATH)!.characters as Character[];
     expect(stored.map((c) => c.id)).toEqual(['a', 'b']);
+  });
+
+  it('rejects competing additions of the same playbook under different IDs', async () => {
+    firestoreStore.set(GAME_PATH, { name: '', createdAt: 0, characters: [] });
+    const { result } = renderGame();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const add = result.current.addCharacter;
+    act(() => { firestoreStore.set(GAME_PATH, { name: '', createdAt: 0, characters: [char('a')] }); });
+    await act(async () => { await expect(syncWrite(add(char('b')))).rejects.toThrow('playbook'); });
+    expect(firestoreStore.get(GAME_PATH)?.characters).toEqual([char('a')]);
+    expect(result.current.game?.characters).toHaveLength(1);
+  });
+
+  it.each(['duplicate', 'deleted'])('rejects a %s follower NPC link on commit', async (race) => {
+    const followers = [{ id: 'f1', name: 'A' }, { id: 'f2', name: 'B' }];
+    const residents = [{ id: 'r', name: 'R' }];
+    const initial = { name: '', createdAt: 0, steading: { residents },
+      characters: [char('a', { data: { playbookFeatures: { followers } } })] };
+    firestoreStore.set(GAME_PATH, initial);
+    const { result } = renderGame();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const update = result.current.updateCharacterData;
+    const shared = race === 'deleted' ? { ...initial, steading: { residents: [] } } : {
+      ...initial, characters: [char('a', { data: { playbookFeatures: {
+        followers: [followers[0], { ...followers[1], npcId: 'r' }],
+      } } })],
+    };
+    act(() => { firestoreStore.set(GAME_PATH, shared); });
+    await act(async () => {
+      await expect(syncWrite(update('a', { playbookFeatures: {
+        followers: [{ ...followers[0], npcId: 'r' }, followers[1]],
+      } }))).rejects.toThrow(race === 'deleted' ? 'no longer exists' : 'already linked');
+    });
+    expect(firestoreStore.get(GAME_PATH)).toEqual(shared);
   });
 
   it('addCharacter does not duplicate a character on a repeat add (#186)', async () => {
@@ -219,6 +253,22 @@ describe('useGame mutations', () => {
     const stored = firestoreStore.get(GAME_PATH)!.characters as Character[];
     expect(stored.map((c) => c.id)).toEqual(['c', 'a', 'b']);
     expect(stored).toHaveLength(3);
+  });
+
+  it('reviews a competing drag and rebases only after explicit approval', async () => {
+    const original = [char('a'), char('b'), char('c')];
+    const shared = [original[0], original[2], original[1]];
+    const mine = [original[1], original[0], original[2]];
+    firestoreStore.set(GAME_PATH, { name: '', createdAt: 0, characters: shared });
+    const { result } = renderGame();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => {
+      await expect(syncWrite(result.current.reorderCharacters(mine, original))).rejects.toThrow('order changed');
+    });
+    expect(firestoreStore.get(GAME_PATH)?.characters).toEqual(shared);
+    const store = getGameSync('g1');
+    await act(async () => { await store.resolveConflict(true); await store.send(); });
+    expect(firestoreStore.get(GAME_PATH)?.characters).toEqual(mine);
   });
 
   it('reorderCharacters drops ids that no longer exist rather than inserting undefined', async () => {
@@ -767,12 +817,15 @@ describe('useGame mutations', () => {
       expect(locks()?.gm).toEqual(theirs);
     });
 
-    it("claimNotesLock takes over another tab's abandoned lock", async () => {
-      const result = await loaded({ notesLocks: { gm: { clientId: 'other-tab', at: Date.now() - NOTES_STALE_MS - 1 } } });
-      let claimed = false;
-      await act(async () => { claimed = await result.current.claimNotesLock('gm'); });
-      expect(claimed).toBe(true);
-      expect(locks()?.gm?.clientId).toBe(NOTES_CLIENT_ID);
+    it.each([-300000, 300000])('expires an unchanged lock locally with clock skew %i', async (skew) => {
+      const result = await loaded({ notesLocks: { gm: { clientId: 'other-tab', at: Date.now() + skew } } });
+      const clock = vi.spyOn(performance, 'now');
+      try {
+        await act(async () => { expect(await result.current.claimNotesLock('gm')).toBe(false); });
+        clock.mockReturnValue(performance.now() + NOTES_STALE_MS + 1);
+        await act(async () => { expect(await result.current.claimNotesLock('gm')).toBe(true); });
+        expect(locks()?.gm?.clientId).toBe(NOTES_CLIENT_ID);
+      } finally { clock.mockRestore(); }
     });
 
     it('locks are per key', async () => {

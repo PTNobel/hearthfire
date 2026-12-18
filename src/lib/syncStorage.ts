@@ -9,6 +9,9 @@ export interface DraftEdit {
   // Events are never coalesced into assignments.
   deltas?: { characterId: string; values: Record<string, number> };
   order?: string[];
+  orderBefore?: string[];
+  deltaRevision?: number;
+  waitForReview?: boolean;
   restore?: Record<string, unknown>;
   restoreRevision?: number;
   notesKey?: string;

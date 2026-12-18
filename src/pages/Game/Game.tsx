@@ -143,6 +143,7 @@ const GameContent = ({
   const [moveAnnouncement, setMoveAnnouncement] = useState('');
   const draggingIdRef = useRef<string | null>(null);
   const didDropRef = useRef(false);
+  const dragStartOrder = useRef<Character[]>(g.characters);
   const orderedCharactersRef = useRef<Character[]>(g.characters);
 
   useEffect(() => {
@@ -165,6 +166,7 @@ const GameContent = ({
   const existingPlaybooks = useMemo(() => g.characters.map((c) => c.playbook), [g.characters]);
 
   const handleDragStart = useCallback((e: React.DragEvent, id: string) => {
+    dragStartOrder.current = orderedCharactersRef.current;
     draggingIdRef.current = id;
     didDropRef.current = false;
     setDraggingId(id);
@@ -212,7 +214,7 @@ const GameContent = ({
       setOrderedCharacters(g.characters);
       return;
     }
-    onReorderCharacters(orderedCharactersRef.current).catch(() => {});
+    onReorderCharacters(orderedCharactersRef.current, dragStartOrder.current).catch(() => {});
   }, [g.characters, onReorderCharacters]);
 
   // Keyboard-accessible reordering: move a character one slot up (-1) or down (1).
@@ -228,7 +230,7 @@ const GameContent = ({
     const moved = next[to];
     const label = moved.name?.trim() || getPlaybook(moved.playbook)?.label || moved.playbook;
     setMoveAnnouncement(`${label} moved to position ${to + 1} of ${next.length}.`);
-    onReorderCharacters(next).catch(() => {});
+    onReorderCharacters(next, prev).catch(() => {});
   }, [onReorderCharacters]);
 
   const showGrip = orderedCharacters.length > 1;

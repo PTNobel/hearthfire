@@ -34,7 +34,7 @@ export const useNotesLock = ({ lock, getHtml, claim, refresh, release, save, onC
   // Another tab's lock counts only until NOTES_STALE_MS after we last saw it change. Timed from when this
   // tab received it — not the holder's `at` — so clock differences between devices can't matter here.
   // Every heartbeat changes `at`, which yields a new key and restarts the timer.
-  const othersLockKey = lock && lock.clientId !== NOTES_CLIENT_ID ? `${lock.clientId}:${lock.at}` : null;
+  const othersLockKey = lock && lock.clientId !== NOTES_CLIENT_ID ? `${lock.clientId}:${lock.token ?? ''}:${lock.at}` : null;
   const [expiredLockKey, setExpiredLockKey] = useState<string | null>(null);
   useEffect(() => {
     if (!othersLockKey) return;
