@@ -29,6 +29,92 @@ const send = async (store: GameSync) => {
   await store.send();
 };
 
+const roll = {
+  id: 'r1', characterId: 'c', characterName: 'C', moveName: 'Aid', stat: 'nothing',
+  mode: 'normal', dice: [2, 5], mod: 0, total: 7, band: null, createdAt: 1,
+};
+const rollChange = diffValues(undefined, roll, ['diceRolls', { id: roll.id }]);
+
+describe('roll synchronization', () => {
+  it.each(['internal', 'cancelled', 'resource-exhausted'])('retries %s and keeps the diagnostic after recovery', async (code) => {
+    const store = await client();
+    await store.enqueue(base, rollChange, 'Dice roll');
+    vi.mocked(runTransaction).mockRejectedValueOnce(Object.assign(new Error('private game path'), { code }));
+    await send(store);
+    const failure = store.getSnapshot().queue;
+    expect(failure.retryable).toBe(true);
+    expect(failure.lastFailure).toEqual({ code, at: expect.any(Number) });
+    expect(JSON.stringify(failure)).not.toContain('private game path');
+    const receipt = failure.sending!.id;
+    await waitFor(() => expect(store.getSnapshot().queue.sending).toBeUndefined(), { timeout: 3500 });
+    expect(firestoreStore.get('games/' + id)?.diceRolls).toEqual([roll]);
+    expect(firestoreStore.has(`games/${id}/writes/${receipt}`)).toBe(true);
+    expect(store.getSnapshot().queue.lastFailure).toEqual(failure.lastFailure);
+    expect(store.getSnapshot().queue.error).toBeUndefined();
+  });
+
+  it('does not automatically retry a permission denial or retain arbitrary error text', async () => {
+    const store = await client();
+    await store.enqueue(base, rollChange, 'Dice roll');
+    for (const code of ['permission-denied', 'secret-path']) {
+      vi.mocked(runTransaction).mockRejectedValueOnce({ code });
+      await send(store);
+      const queue = store.getSnapshot().queue;
+      expect(queue.retryable).toBe(false);
+      expect(queue.lastFailure?.code).toBe(code === 'permission-denied' ? code : 'unclassified');
+      expect(JSON.stringify(queue)).not.toContain('secret-path');
+      await store.retry();
+    }
+    await store.send();
+    expect(firestoreStore.get('games/' + id)?.diceRolls).toEqual([roll]);
+  });
+
+  it('does not reset a pending send on each incoming snapshot', async () => {
+    const store = await client();
+    await store.enqueue(base, rollChange, 'Dice roll');
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    const attempt = vi.spyOn(store, 'send').mockResolvedValue(undefined);
+    vi.useFakeTimers();
+    try {
+      for (let i = 0; i < 4; i++) {
+        firestoreStore.set('games/' + id, { ...base, name: 'Remote ' + i });
+        vi.advanceTimersByTime(200);
+      }
+      expect(attempt).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('keeps a roll and its mode change when resolving an unrelated conflict', async () => {
+    const store = await client();
+    await store.enqueue(base, diffValues('Game', 'Mine', ['name']), 'Name');
+    await store.enqueue(base, rollChange, 'Dice roll');
+    const adjusted = { ...roll, mode: 'adv', dice: [2, 5, 6], dropped: 0, total: 11 };
+    await store.enqueue(base, diffValues(roll, adjusted, ['diceRolls', { id: roll.id }]), 'Dice roll');
+    firestoreStore.set('games/' + id, { ...base, name: 'Theirs' });
+    await send(store);
+    expect(store.getSnapshot().queue.conflict?.changes.map((c) => c.path)).toEqual([['name']]);
+    await store.resolveConflict(false);
+    await store.send();
+    expect(firestoreStore.get('games/' + id)).toMatchObject({ name: 'Theirs', diceRolls: [adjusted] });
+  });
+
+  it('rescues a roll already mixed into a conflict by an older client', async () => {
+    const store = await client();
+    await store.enqueue(base, diffValues('Game', 'Mine', ['name']), 'Name');
+    firestoreStore.set('games/' + id, { ...base, name: 'Theirs' });
+    await send(store);
+    await changeQueue(id, (q) => ({ ...q, conflict: { ...q.conflict!, changes: [...q.conflict!.changes, ...rollChange] } }));
+    store.stop();
+    const restarted = await client();
+    const review = conflictReview(restarted.getSnapshot().queue);
+    expect(review.conflict?.changes).toHaveLength(1);
+    expect(review.pending).toHaveLength(1);
+    await restarted.resolveConflict(false);
+    await restarted.send();
+    expect(firestoreStore.get('games/' + id)).toMatchObject({ name: 'Theirs', diceRolls: [roll] });
+  });
+});
+
 describe('durable synchronization', () => {
   const backlog = async () => {
     const store = await client();

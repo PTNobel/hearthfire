@@ -14,6 +14,41 @@ export const SYNC_PROTOCOL = 2;
 type RawGame = Record<string, unknown>;
 const SEND_DELAY = 750;
 
+// Store only known codes. SDK messages can contain the private game path.
+const TRANSIENT = new Set(['unavailable', 'deadline-exceeded', 'aborted', 'unknown',
+  'cancelled', 'internal', 'resource-exhausted']);
+const KNOWN_CODES = new Set([...TRANSIENT, 'invalid-argument', 'not-found', 'already-exists',
+  'permission-denied', 'failed-precondition', 'out-of-range', 'unimplemented', 'data-loss', 'unauthenticated']);
+
+const syncErrorCode = (error: unknown): string =>
+  isPlainObject(error) && typeof error.code === 'string' && KNOWN_CODES.has(error.code)
+    ? error.code : 'unclassified';
+
+// A review decision applies to an entire batch. Separate independent rolls
+// before freezing a batch, keeping mode changes with their original roll.
+// Deterministic IDs also let us preview older mixed conflicts without writing.
+const splitRolls = (edit: DraftEdit): DraftEdit[] => {
+  if (edit.notesKey || edit.deltas || edit.order || edit.restore || edit.changes.length < 2) return [edit];
+  const others: FieldChange[] = [];
+  const rolls = new Map<string, FieldChange[]>();
+  for (const change of edit.changes) {
+    const [field, entity] = change.path;
+    if (field !== 'diceRolls' || typeof entity !== 'object') {
+      others.push(change);
+      continue;
+    }
+    const group = rolls.get(entity.id) ?? [];
+    group.push(change);
+    rolls.set(entity.id, group);
+  }
+  if (!rolls.size || (!others.length && rolls.size === 1)) return [edit];
+  const parts = others.length ? [{ ...edit, changes: others }] : [];
+  for (const changes of rolls.values()) {
+    parts.push({ ...edit, id: `${edit.id}-roll-${parts.length}`, label: 'Dice roll', changes });
+  }
+  return parts;
+};
+
 // Old clients could leave a separate conflicted batch for every keystroke.
 // Preview the latest whole-document notes from that writer without changing
 // storage. Only an explicit review decision removes the intermediate drafts.
@@ -22,7 +57,11 @@ export const conflictReview = (queue: DraftQueue): Pick<DraftQueue, 'conflict' |
   const notesOnly = (edit: DraftEdit) => !!first?.notesKey && edit.notesKey === first.notesKey
     && !edit.deltas && !edit.order && !edit.restore
     && edit.changes.every((change) => sameValue(change.path, ['notes', first.notesKey]));
-  if (!first || !notesOnly(first)) return { conflict: first, pending: queue.pending };
+  if (!first) return { conflict: first, pending: queue.pending };
+  if (!notesOnly(first)) {
+    const [conflict, ...rolls] = splitRolls(first);
+    return { conflict, pending: rolls.length ? [...rolls, ...queue.pending] : queue.pending };
+  }
   let conflict = first;
   const pending: DraftEdit[] = [];
   let blocked = false;
@@ -238,7 +277,7 @@ export class GameSync {
   stop = () => {
     this.unsubscribe?.(); this.unsubscribe = undefined;
     this.channel?.close(); this.channel = undefined;
-    clearTimeout(this.timer);
+    clearTimeout(this.timer); this.timer = undefined;
     clearTimeout(this.retryTimer); this.retryTimer = undefined;
     if (!this.volatile.length) {
       window.removeEventListener('beforeunload', this.beforeUnload);
@@ -312,7 +351,7 @@ export class GameSync {
       await this.persistVolatile();
       this.publish({ storageError: null });
       this.notifyTabs();
-      this.schedule();
+      this.schedule(changes.some((change) => change.path[0] === 'diceRolls') ? 0 : SEND_DELAY);
     } catch (error) {
       this.publish({ storageError: 'Could not preserve changes on this device. Keep this page open and retry.' });
       throw error;
@@ -320,15 +359,23 @@ export class GameSync {
   };
 
   private schedule = (delay = SEND_DELAY) => {
+    // Snapshots, tab notifications and new edits must never postpone an
+    // existing send. An explicit flush or a roll can bring it forward.
+    if (this.timer !== undefined && delay > 0) return;
     clearTimeout(this.timer);
+    this.timer = undefined;
     if (!this.listeners.size || this.running || this.state.storageError || this.queue.conflict || this.queue.error || !navigator.onLine) return;
-    if (this.queue.sending || this.queue.pending.length) this.timer = setTimeout(() => { void this.send(); }, delay);
+    if (this.queue.sending || this.queue.pending.length) {
+      this.timer = setTimeout(() => { this.timer = undefined; void this.send(); }, delay);
+    }
   };
 
   private scheduleRetry = () => {
     if (this.retryTimer || !this.listeners.size || !navigator.onLine || !this.queue.retryable || this.queue.conflict) return;
     const delay = Math.min(30_000, 1000 * 2 ** Math.min(this.retryCount++, 5));
-    this.retryTimer = setTimeout(() => { this.retryTimer = undefined; void this.retry(); }, delay);
+    const failed = this.queue.sending?.id;
+    if (!failed) return;
+    this.retryTimer = setTimeout(() => { this.retryTimer = undefined; void this.retry(failed); }, delay);
   };
 
   // Concurrent tabs may send the same frozen batch. Its receipt is written in
@@ -350,7 +397,8 @@ export class GameSync {
       this.queue = await changeQueue(this.gameId, (queue) => {
         if (queue.sending || queue.conflict || queue.error || !queue.pending.length) return queue;
         const [first, ...pending] = queue.pending;
-        return { ...queue, sending: first, pending };
+        const [sending, ...rolls] = splitRolls(first);
+        return { ...queue, sending, pending: [...rolls, ...pending] };
       });
       edit = this.queue.sending;
       if (!edit || this.queue.conflict || this.queue.error) return;
@@ -398,11 +446,11 @@ export class GameSync {
     } catch (error) {
       if (edit) {
         const batch = edit;
-        const code = isPlainObject(error) ? error.code : undefined;
+        const code = syncErrorCode(error);
         try {
           this.queue = await changeQueue(this.gameId, (queue) => queue.sending?.id !== batch.id ? queue : error instanceof EditConflict
             ? { ...queue, sending: undefined, conflict: batch, error: error.message, retryable: false }
-            : { ...queue, retryable: ['unavailable', 'deadline-exceeded', 'aborted', 'unknown'].includes(String(code)),
+            : { ...queue, retryable: TRANSIENT.has(code), lastFailure: { code, at: Date.now() },
               error: code === 'invalid-argument' ? INVALID_WRITE_MESSAGE : 'Could not sync. Your draft is preserved on this device. Retry after checking your connection.' });
         } catch {
           // The immutable batch remains durable even if local cleanup fails.
@@ -419,11 +467,15 @@ export class GameSync {
     }
   };
 
-  retry = async () => {
+  retry = async (failedBatch?: string) => {
     clearTimeout(this.retryTimer); this.retryTimer = undefined;
     try {
       await this.persistVolatile();
-      this.queue = await changeQueue(this.gameId, (queue) => ({ ...queue, error: queue.conflict ? queue.error : undefined, retryable: undefined }));
+      this.queue = await changeQueue(this.gameId, (queue) => {
+        // A timer in another tab may outlive the failure it was set for.
+        if (failedBatch && (!queue.retryable || queue.sending?.id !== failedBatch)) return queue;
+        return { ...queue, error: queue.conflict ? queue.error : undefined, retryable: undefined };
+      });
       this.publish({ storageError: null });
       this.notifyTabs();
       this.schedule(0);

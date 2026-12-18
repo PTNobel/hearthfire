@@ -527,3 +527,29 @@ test('section arrangements persist for this browser and reset to book order', as
   await page.getByRole('tab', { name: 'Arcana' }).click();
   await expect(page.getByRole('button', { name: 'Done arranging' })).toBeHidden();
 });
+
+test('the transparent area above Dice lets clicks reach the right edge of move controls', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript((gameId) => localStorage.setItem('hearthfire:session-game-id', gameId), id);
+  await page.goto('/game/heavy');
+  const search = page.getByRole('searchbox', { name: 'Search known moves' });
+  await expect(search).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const clickEdge = async (name: string) => {
+    const button = search.locator('..').getByRole('button', { name, exact: true });
+    await button.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    const box = (await button.boundingBox())!;
+    await page.mouse.click(box.x + box.width - 3, box.y + box.height / 2);
+  };
+  await clickEdge('Expand all');
+  await expect(page.getByRole('button', { name: 'Basic Moves' })).toHaveAttribute('aria-expanded', 'true');
+  await clickEdge('Collapse all');
+  await expect(page.getByRole('button', { name: 'Basic Moves' })).toHaveAttribute('aria-expanded', 'false');
+  await search.fill('Aid');
+  await clickEdge('Clear');
+  await expect(search).toHaveValue('');
+  await page.locator('button[aria-controls="dice-roller-panel"]').click();
+  await page.getByRole('button', { name: 'Close dice roller' }).click();
+  await expect(page.locator('#dice-roller-panel')).toBeHidden();
+});
