@@ -295,7 +295,19 @@ export const Moves = ({ playbook, data, onSave, level, characterId }: MovesProps
             </div>
             <div className={styles.moveGrid}>
               {moveNodes}
-              {matches.map((move) => <Move key={move.id} title={move.name} move={move} />)}
+              {matches.map((move) => {
+                // Resource trackers are managed on the original insert or Arcana tab.
+                const checks = data?.arcanaMajor?.find((entry) => entry.bodyChecks?.[move.id])?.bodyChecks?.[move.id];
+                return (
+                  <Move
+                    key={move.id}
+                    title={move.name}
+                    move={move}
+                    rightControl={[]}
+                    bodyCheck={checks ? { checked: checks, onChange: () => {} } : undefined}
+                  />
+                );
+              })}
             </div>
           </>
         ) : (

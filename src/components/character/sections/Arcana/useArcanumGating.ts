@@ -73,6 +73,42 @@ export interface ArcanumGating {
   getMoveGating: (move: MoveDefinition) => MoveGating;
 }
 
+const arcanumUnlock = ({ frontTrackers }: MajorArcanum, entry: ArcanaMajorEntry) => {
+  // The unlock track is the front tracker with role "marks"; its value lives on entry.marksValue.
+  const marksTracker = frontTrackers.find((t) => t.role === "marks");
+  const marksMax = marksTracker?.max ?? 0;
+  // Unlocked once marks reach the threshold — and it stays unlocked thereafter via the latched
+  // `everUnlocked` flag, so arcana that erase all marks after each unlock (e.g. the Rune-laden Scales)
+  // keep their Mysteries revealed while the player re-earns marks for the next reward.
+  const unlocked =
+    !!entry.everUnlocked ||
+    entry.marksValue >= (marksTracker?.unlockAt ?? marksMax);
+  return { unlocked, marksMax };
+};
+
+const backMoves = (back: MajorArcanum["back"]) =>
+  (back?.sections ?? []).flatMap((s) => s.content.filter(isBackMove));
+
+const backConsequences = (back: MajorArcanum["back"]) =>
+  (back?.sections ?? []).flatMap((s) =>
+    flattenBackConsequences(s.content.filter(isBackConsequence)),
+  );
+
+const countMarked = (consequences: FlatConsequence[], marked: Record<string, boolean>) =>
+  consequences.flatMap((c) => c.markIds).filter((id) => marked[id]).length;
+
+export const knownArcanumMoves = (arcanum: MajorArcanum, entry: ArcanaMajorEntry): MoveDefinition[] => {
+  const chosen = (move: MoveDefinition) =>
+    !(move.selectable || move.requires?.length) || !!entry.mysteryMovesChecked?.[move.id];
+  const moves = (arcanum.baseMoves ?? []).filter(chosen);
+  if (!arcanumUnlock(arcanum, entry).unlocked) return moves;
+
+  const marked = countMarked(backConsequences(arcanum.back), entry.consequencesMarked ?? {});
+  return moves.concat(backMoves(arcanum.back).filter((move) =>
+    chosen(move) && entry.marksValue >= (move.requiresMarks ?? 0) && marked >= (move.requiresConsequences ?? 0),
+  ));
+};
+
 // Derives every gated/computed value the card's mystery section needs from the arcanum's book data
 // (`arcanum`) and the player's saved state (`entry`): unlock state, the projected creature, per-box
 // checked state, per-move lock reasons, and dot-control bonuses. Keeping this rules engine out of the
@@ -81,7 +117,7 @@ export const useArcanumGating = (
   arcanum: MajorArcanum,
   entry: ArcanaMajorEntry,
 ): ArcanumGating => {
-  const { frontTrackers, back } = arcanum;
+  const { back } = arcanum;
   // Legacy/hand-edited docs can have an arcanaMajor entry predating these fields; default so every
   // lookup below is safe without repeating the guard at each call site. Memoized so the fallback `{}`
   // doesn't create a new reference every render and break the memos below.
@@ -93,28 +129,9 @@ export const useArcanumGating = (
     () => entry.mysteryMovesChecked ?? {},
     [entry.mysteryMovesChecked],
   );
-  // The unlock track is the front tracker with role "marks"; its value lives on entry.marksValue.
-  const marksTracker = frontTrackers.find((t) => t.role === "marks");
-  const marksMax = marksTracker?.max ?? 0;
-  // Unlocked once marks reach the threshold — and it stays unlocked thereafter via the latched
-  // `everUnlocked` flag, so arcana that erase all marks after each unlock (e.g. the Rune-laden Scales)
-  // keep their Mysteries revealed while the player re-earns marks for the next reward.
-  const unlocked =
-    !!entry.everUnlocked ||
-    entry.marksValue >= (marksTracker?.unlockAt ?? marksMax);
-
-  const allMoves: MoveDefinition[] = useMemo(
-    () => (back?.sections ?? []).flatMap((s) => s.content.filter(isBackMove)),
-    [back],
-  );
-
-  const allConsequences: FlatConsequence[] = useMemo(
-    () =>
-      (back?.sections ?? []).flatMap((s) =>
-        flattenBackConsequences(s.content.filter(isBackConsequence)),
-      ),
-    [back],
-  );
+  const { unlocked, marksMax } = arcanumUnlock(arcanum, entry);
+  const allMoves = useMemo(() => backMoves(back), [back]);
+  const allConsequences = useMemo(() => backConsequences(back), [back]);
 
   // The checked state of each mark box, in order. Box count comes from `count` when given, else from
   // the ◻-glyph prefix in the text.
@@ -140,10 +157,7 @@ export const useArcanumGating = (
     // The number of selectable sub-moves is floor(markedConsequences / N), and a sub-move is locked while
     // its parent is inactive or once the grant budget is spent. Each box of a multi-mark consequence is
     // its own markable id, so a 3-box consequence contributes up to 3 toward that budget.
-    const consequenceIds = allConsequences.flatMap((c) => c.markIds);
-    const markedConsequenceCount = consequenceIds.filter(
-      (id) => consequencesMarked[id],
-    ).length;
+    const markedConsequenceCount = countMarked(allConsequences, consequencesMarked);
     const grantEvery = allMoves.reduce<number | undefined>(
       (found, m) => found ?? m.grantsPerConsequences,
       undefined,

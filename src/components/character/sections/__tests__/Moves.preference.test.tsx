@@ -133,6 +133,25 @@ describe('Player move lookup', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  it('respects Arcana unlock thresholds and choices', () => {
+    render(
+      <ToastProvider>
+        <Moves playbook="heavy" characterId="heavy" level={1} onSave={save}
+          data={{ arcanaMajor: [
+            { id: 'staff-of-the-lidless-orb', marksValue: 0, mysteryMovesChecked: {}, consequencesMarked: {} },
+            { id: 'twisted-spear', marksValue: 3, mysteryMovesChecked: { whispers: true }, consequencesMarked: {} },
+          ] }} />
+      </ToastProvider>,
+    );
+    const input = screen.getByRole('searchbox');
+    fireEvent.change(input, { target: { value: 'lidless orb' } });
+    expect(screen.getByText('See Through the Lidless Orb')).toBeVisible();
+    expect(screen.queryByText('Power of the Lidless Orb')).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: 'twisted spear' } });
+    expect(screen.getByText('Whispers')).toBeVisible();
+    expect(screen.queryByText('Promise of Doom')).not.toBeInTheDocument();
+  });
+
   it('includes only learned invocations and attached inserts', () => {
     render(
       <ToastProvider>

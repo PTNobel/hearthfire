@@ -1,3 +1,5 @@
+import { MAJOR_ARCANA } from '@/lib/arcana/major';
+import { knownArcanumMoves } from './Arcana/useArcanumGating';
 import { GHOST_MOVES, POLTERGEIST_MOVE, REVENANT_MOVES, THRALL_MARK_DEFINITIONS, THRALL_MOVES } from '@/lib/moves/inserts';
 import { LIGHTBEARER_INVOCATIONS } from '@/lib/moves/lightbearerInvocations';
 import { resolvePlaybookFeatures } from '@/lib/resolvePlaybookFeatures';
@@ -24,6 +26,10 @@ export const extraKnownMoves = (playbook: PlaybookType, data?: CharacterData): M
   if (data?.inserts?.includes('Thrall')) {
     moves.push(...THRALL_MOVES, ...THRALL_MARK_DEFINITIONS.filter((m) =>
       features.thrallMarksGained?.[m.id] && !features.thrallMarksCrossedOff?.[m.id]));
+  }
+  for (const entry of data?.arcanaMajor ?? []) {
+    const arcanum = MAJOR_ARCANA.find((a) => a.id === entry.id);
+    if (arcanum) moves.push(...knownArcanumMoves(arcanum, entry));
   }
   return moves;
 };
