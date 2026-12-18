@@ -289,6 +289,22 @@ describe('useGame mutations', () => {
     expect(stored[0].data?.deleteFeatureKeys).toBeUndefined();
   });
 
+  it('unchecks a Potential for Greatness item without undoing a concurrent mark', async () => {
+    const move = 'wbh-potential-for-greatness';
+    const original = { typeMoveCheckListLevels: { [move]: { 'pfg-stat-1': 1 } } };
+    const data = { typeMoveCheckListLevels: { [move]: { 'pfg-stat-1': 1, 'pfg-stat-2': 2 } } };
+    firestoreStore.set(GAME_PATH, {
+      name: '', createdAt: 0, characters: [char('a', { playbook: 'would-be-hero', data })],
+    });
+    const { result } = renderGame();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => {
+      await syncWrite(result.current.updateCharacterData('a', { typeMoveCheckListLevels: { [move]: {} } }, original));
+    });
+    const stored = firestoreStore.get(GAME_PATH)!.characters as Character[];
+    expect(stored[0].data?.typeMoveCheckListLevels?.[move]).toEqual({ 'pfg-stat-2': 2 });
+  });
+
   it('updateCharacterData merges typeMoves instead of clobbering sibling keys (#244)', async () => {
     firestoreStore.set(GAME_PATH, {
       name: '', createdAt: 0,
@@ -690,13 +706,13 @@ describe('useGame mutations', () => {
     expect(stored.map((r) => r.id)).toEqual(['theirs', 'mine']);
   });
 
-  it('logRoll trims the oldest rolls once the log is full', async () => {
+  it.each([99, -1000])('logRoll keeps a new roll stamped %i even with a full log', async (createdAt) => {
     const full = Array.from({ length: 50 }, (_, i) => roll(`r${i}`, { createdAt: i }));
     firestoreStore.set(GAME_PATH, { name: '', createdAt: 0, characters: [char('a')], diceRolls: full });
     const { result } = renderGame();
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    await act(async () => { await syncWrite(result.current.logRoll(roll('newest', { createdAt: 99 }))); });
+    await act(async () => { await syncWrite(result.current.logRoll(roll('newest', { createdAt }))); });
 
     const stored = firestoreStore.get(GAME_PATH)!.diceRolls as LoggedRoll[];
     expect(stored).toHaveLength(50);

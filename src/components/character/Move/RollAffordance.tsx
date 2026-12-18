@@ -14,6 +14,7 @@ export interface RollReport {
   // Identity of the roll itself, stable across advantage/disadvantage changes: switching mode alters a
   // roll rather than making a new one, so the log entry is updated in place instead of duplicated.
   rollId: string;
+  modeChange?: boolean;
   stat: RollStat;
   // The non-stat resource this rolled against, when there was one — the log has no other way to say
   // what the modifier stood for.
@@ -110,10 +111,11 @@ export const RollAffordance = ({
   useEffect(() => () => clearTimeout(tumbleTimer.current), []);
 
   const report = useCallback(
-    (next: RollResult, stat: RollStat, resource: string | undefined, alreadyBurned = false) => {
+    (next: RollResult, stat: RollStat, resource: string | undefined, modeChange?: { burned: boolean }) => {
       onRoll?.({
         rollId: rollId.current,
-        ...(alreadyBurned ? { burned: true } : {}),
+        ...(modeChange ? { modeChange: true } : {}),
+        ...(modeChange?.burned ? { burned: true } : {}),
         stat,
         resource,
         dice: next.dice,
@@ -171,7 +173,7 @@ export const RollAffordance = ({
       const remoded = remodeRoll(result, nextMode, spare.current);
       spare.current = remoded.dice[2] ?? result.dice[2] ?? spare.current;
       setResult(remoded);
-      report(remoded, activeStat, activeResource, burned);
+      report(remoded, activeStat, activeResource, { burned });
     },
     [chosen, activeDebility, result, report, activeStat, activeResource, burned],
   );

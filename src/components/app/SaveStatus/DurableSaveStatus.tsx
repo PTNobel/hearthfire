@@ -1,7 +1,7 @@
 import { useId, useState, useSyncExternalStore } from 'react';
 import { Button, Heading, Input, Modal, Text } from '@/components/ui';
-import { conflictReview, type GameSync } from '@/lib/gameSync';
-import { missingParent, pathLabel, readPath, type PathPart } from '@/lib/syncChanges';
+import { conflictReview, crewLinkError, type GameSync } from '@/lib/gameSync';
+import { applyChanges, missingParent, pathLabel, readPath, type PathPart } from '@/lib/syncChanges';
 import { isPlainObject } from '@/lib/typeGuards';
 import { useSaveStatusOptional } from './SaveStatusContext';
 import styles from './SaveStatus.module.css';
@@ -43,6 +43,7 @@ export const DurableSaveStatus = ({ store, online }: { store: GameSync; online: 
   const remote = store.getRemote();
   const { conflict, pending: remainingDrafts } = conflictReview(queue);
   const deleted = conflict?.changes.some((change) => missingParent(remote, change.path));
+  const invalidLink = conflict && crewLinkError(applyChanges(remote, conflict.changes), conflict.changes);
   const resolve = async (keepMine: boolean) => {
     setResolving(true);
     try { await store.resolveConflict(keepMine, remote, conflict); setError(null); }
@@ -88,7 +89,7 @@ export const DurableSaveStatus = ({ store, online }: { store: GameSync; online: 
           : 'This change can’t be applied here. Download your draft to recover it.'}</Text>}
         <div className={styles.actions}>
           <Button variant="secondary" disabled={resolving} onClick={() => { void resolve(false); }}>Keep shared version</Button>
-          <Button variant="primary" disabled={resolving || deleted || !!conflict.restore || !!conflict.deltas} onClick={() => { void resolve(true); }}>Apply my changes</Button>
+          <Button variant="primary" disabled={resolving || !!invalidLink || deleted || !!conflict.restore || !!conflict.deltas} onClick={() => { void resolve(true); }}>Apply my changes</Button>
         </div>
       </>}
       <div className={styles.actions}>

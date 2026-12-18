@@ -62,6 +62,29 @@ describe('Marshal Crew NPC links', () => {
     expect((updated.steading as { residents: { id: string }[] }).residents).toHaveLength(1);
   });
 
+  it('rejects a second slot claiming the same NPC between selection and commit', async () => {
+    const { result } = await mount();
+    await act(async () => { await result.current.setCrewNpcLink('marshal', 0, 'resident-1'); });
+    const character = result.current.game!.characters[0];
+    const shared = {
+      ...firestoreStore.get('games/' + id),
+      characters: [{ ...character, data: { playbookFeatures: { crewNpcLinks: { 1: 'resident-1' } } } }],
+    };
+    act(() => { firestoreStore.set('games/' + id, shared); });
+    await expect(commit()).rejects.toThrow('already linked');
+    expect(firestoreStore.get('games/' + id)).toEqual(shared);
+    expect(getGameSync(id).getSnapshot().queue.conflict).toBeDefined();
+  });
+
+  it('rejects a link if the NPC was deleted before commit', async () => {
+    const { result } = await mount();
+    await act(async () => { await result.current.setCrewNpcLink('marshal', 0, 'resident-1'); });
+    const shared = { ...firestoreStore.get('games/' + id), steading: { residents: [] } };
+    act(() => { firestoreStore.set('games/' + id, shared); });
+    await expect(commit()).rejects.toThrow('no longer exists');
+    expect(firestoreStore.get('games/' + id)).toEqual(shared);
+  });
+
   it('creates the NPC and its link as a single durable batch', async () => {
     const { result } = await mount();
     await act(async () => {
