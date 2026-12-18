@@ -4,14 +4,18 @@ import { Button, Collapse, Heading, Input, Modal, Stack, Text } from '@/componen
 import { generateId } from '@/lib/id';
 import { Move } from '../Move';
 import type { CharacterData } from '@/types';
+import { customMoveDefinition } from './playerMoveSearch';
 import styles from './Moves.module.css';
 
 interface CustomMovesProps {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hidden?: boolean;
   data: CharacterData | undefined;
   onSave: (data: Partial<CharacterData>, base?: Partial<CharacterData>) => Promise<void>;
 }
 
-export const CustomMoves = ({ data, onSave }: CustomMovesProps) => {
+export const CustomMoves = ({ data, onSave, open, onOpenChange, hidden }: CustomMovesProps) => {
   const { value: moves, save } = useCharacterField('customMoves', data?.customMoves ?? [], onSave, 'Failed to save custom move.');
   const [name, setName] = useState('');
   const [text, setText] = useState('');
@@ -38,8 +42,11 @@ export const CustomMoves = ({ data, onSave }: CustomMovesProps) => {
     setPendingRemove(null);
   }, [pendingRemove, save]);
 
+  // Keep an unfinished form intact while the player searches.
+  if (hidden) return null;
+
   return (
-    <Collapse label="Custom Moves">
+    <Collapse label="Custom Moves" open={open} onOpenChange={onOpenChange}>
       <Text color="muted" className={styles.helperText}>
         These moves apply only to specific game or setting elements, and only if you choose to use them. Consult your GM.
       </Text>
@@ -49,8 +56,7 @@ export const CustomMoves = ({ data, onSave }: CustomMovesProps) => {
             <Move
               key={m.id}
               title={m.name}
-              // Each non-empty line of the textarea becomes its own paragraph; a para block renders as one run.
-              move={{ id: m.id, name: m.name, body: m.text.split('\n').filter((line) => line.trim() !== '').map((line) => ({ kind: 'para' as const, text: line })) }}
+              move={customMoveDefinition(m)}
               headerAction={
                 <Button variant="ghost" size="sm" icon="trash" aria-label={`Remove ${m.name}`} onClick={() => setPendingRemove({ id: m.id, name: m.name })} />
               }
