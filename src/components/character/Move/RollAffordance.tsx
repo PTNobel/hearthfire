@@ -75,6 +75,8 @@ const rollLabel = (stat: RollStat, resource: string | undefined): string => {
 
 const signed = (n: number): string => (n >= 0 ? `+${n}` : `${n}`);
 
+const boosted = (roll: RollResult): RollResult => ({ ...roll, total: roll.total + 1, mod: roll.mod + 1 });
+
 export const RollAffordance = ({
   stat: initialStat,
   bands,
@@ -97,13 +99,16 @@ export const RollAffordance = ({
   const [chosen, setChosen] = useState<RollMode>('normal');
   const activeDebility = isMultiStat && selectedStat ? selectedStat.debilityDisadvantage : initialDebilityDis;
   const mode = effectiveMode(chosen, activeDebility);
-  const [result, setResult] = useState<RollResult | null>(null);
+  const [unpaid, setResult] = useState<RollResult | null>(null);
   const [tumbling, setTumbling] = useState(false);
   const [adjust, setAdjust] = useState(0);
   const tumbleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const rollId = useRef('');
+  const [rollId, setRollId] = useState('');
   const burn = useCharacterRollOptional()?.burn;
-  const [burned, setBurned] = useState(false);
+  const [paidHere, setBurned] = useState(false);
+  // A snapshot can confirm a payment even when the transaction response was lost.
+  const burned = paidHere || !!burn?.isPaid?.(rollId);
+  const result = unpaid && burned ? boosted(unpaid) : unpaid;
   const [paying, setPaying] = useState(false);
   const burnStarted = useRef(false);
   const spare = useRef<number | null>(null);
@@ -111,9 +116,9 @@ export const RollAffordance = ({
   useEffect(() => () => clearTimeout(tumbleTimer.current), []);
 
   const report = useCallback(
-    (next: RollResult, stat: RollStat, resource: string | undefined, modeChange?: { burned: boolean }) => {
+    (id: string, next: RollResult, stat: RollStat, resource: string | undefined, modeChange?: { burned: boolean }) => {
       onRoll?.({
-        rollId: rollId.current,
+        rollId: id,
         ...(modeChange ? { modeChange: true } : {}),
         ...(modeChange?.burned ? { burned: true } : {}),
         stat,
@@ -132,7 +137,8 @@ export const RollAffordance = ({
   const doRoll = useCallback(
     (rollMode: RollMode, mod: number, stat: RollStat, resource: string | undefined) => {
       const next = rollAction(mod + adjust, rollMode);
-      rollId.current = generateId();
+      const id = generateId();
+      setRollId(id);
       burnStarted.current = false;
       setBurned(false);
       spare.current = null;
@@ -140,7 +146,7 @@ export const RollAffordance = ({
       setTumbling(true);
       clearTimeout(tumbleTimer.current);
       tumbleTimer.current = setTimeout(() => setTumbling(false), TUMBLE_MS);
-      report(next, stat, resource);
+      report(id, next, stat, resource);
     },
     [adjust, report],
   );
@@ -169,13 +175,13 @@ export const RollAffordance = ({
       if (next === chosen) return;
       setChosen(next);
       const nextMode = effectiveMode(next, activeDebility);
-      if (!result || nextMode === result.mode) return;
-      const remoded = remodeRoll(result, nextMode, spare.current);
-      spare.current = remoded.dice[2] ?? result.dice[2] ?? spare.current;
+      if (!unpaid || nextMode === unpaid.mode) return;
+      const remoded = remodeRoll(unpaid, nextMode, spare.current);
+      spare.current = remoded.dice[2] ?? unpaid.dice[2] ?? spare.current;
       setResult(remoded);
-      report(remoded, activeStat, activeResource, { burned });
+      report(rollId, burned ? boosted(remoded) : remoded, activeStat, activeResource, { burned });
     },
-    [chosen, activeDebility, result, report, activeStat, activeResource, burned],
+    [chosen, activeDebility, unpaid, rollId, report, activeStat, activeResource, burned],
   );
 
   const handleAdjust = useCallback(
@@ -184,13 +190,11 @@ export const RollAffordance = ({
   );
 
   const handleBurn = async () => {
-    if (!result || !burn?.available || burnStarted.current) return;
+    if (!result || burned || !burn?.available || burnStarted.current) return;
     burnStarted.current = true;
     setPaying(true);
-    const next = { ...result, total: result.total + 1, mod: result.mod + 1 };
     try {
-      await burn.onBurn(rollId.current, result.total, bandFor(next.total, bands)?.label ?? null);
-      setResult(next);
+      await burn.onBurn(rollId, result.total, bandFor(result.total + 1, bands)?.label ?? null);
       setBurned(true);
     } catch {
       burnStarted.current = false;

@@ -3,6 +3,8 @@ import { screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { createGameWithId, gameIdExists } from '@/lib/game';
+import { continueGameSync } from '@/lib/gameSync';
+vi.mock('@/lib/gameSync', () => ({ continueGameSync: vi.fn() }));
 import { Home } from '../Home';
 import { getSessionGameId, saveSessionGameId, clearSessionGameId } from '@/lib/sessionGame';
 
@@ -74,8 +76,12 @@ describe('Home', () => {
 
   it('forgets remembered access and returns to an empty sign-in form', async () => {
     saveSessionGameId('private-remembered-game');
+    const stop = vi.fn();
+    vi.mocked(continueGameSync).mockReturnValueOnce(stop);
     renderWithProviders(<Home />);
+    expect(continueGameSync).toHaveBeenCalledWith('private-remembered-game');
     await userEvent.click(screen.getByRole('button', { name: 'Forget this device' }));
+    expect(stop).toHaveBeenCalled();
     expect(getSessionGameId()).toBeNull();
     expect(screen.getByLabelText(/session id/i)).toHaveValue('');
     expect(screen.queryByRole('button', { name: 'Continue game' })).not.toBeInTheDocument();

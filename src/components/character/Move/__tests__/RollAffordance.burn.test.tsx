@@ -20,9 +20,9 @@ const seedDice = (faces: number[]) => {
 
 afterEach(() => vi.restoreAllMocks());
 
-const renderRoll = (available: boolean, onRoll = vi.fn(), onBurn = vi.fn().mockResolvedValue(undefined)) => {
+const renderRoll = (available: boolean, onRoll = vi.fn(), onBurn = vi.fn().mockResolvedValue(undefined), isPaid?: (id: string) => boolean) => {
   render(
-    <CharacterRollContext.Provider value={{ data: {} as CharacterData, onRoll: vi.fn(), burn: { available, onBurn } }}>
+    <CharacterRollContext.Provider value={{ data: {} as CharacterData, onRoll: vi.fn(), burn: { available, onBurn, isPaid } }}>
       <RollAffordance stat="WIS" bands={BANDS} mod={0} debilityDisadvantage={false} onRoll={onRoll} />
     </CharacterRollContext.Provider>,
   );
@@ -105,6 +105,18 @@ describe('RollAffordance — Burn Brightly', () => {
     const reroll = onRoll.mock.lastCall![0]!;
     expect(reroll).not.toHaveProperty('burned');
     expect(reroll.rollId).not.toBe(onRoll.mock.calls[0]![0]!.rollId);
+  });
+
+  it('recognizes a committed payment after a lost response and keeps it on mode changes', async () => {
+    seedDice([3, 3, 6]);
+    let paid = '';
+    const onBurn = vi.fn(async (id: string) => { paid = id; throw new Error('Lost response'); });
+    const { onRoll } = renderRoll(true, vi.fn(), onBurn, (id) => !!paid && paid === id);
+    await userEvent.click(screen.getByRole('button', { name: 'Roll +WIS' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Burn Brightly/ }));
+    expect(screen.queryByRole('button', { name: /Burn Brightly/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Adv' }));
+    expect(onRoll.mock.lastCall![0]!).toMatchObject({ rollId: paid, mode: 'adv', total: 10, mod: 1, burned: true });
   });
 
   it('keeps the +1 when advantage is chosen afterwards', async () => {

@@ -43,7 +43,7 @@ export const DurableSaveStatus = ({ store, online }: { store: GameSync; online: 
   const remote = store.getRemote();
   const { conflict, pending: remainingDrafts } = conflictReview(queue);
   const deleted = conflict?.changes.some((change) => missingParent(remote, change.path));
-  const invalidAssignment = conflict && assignmentError(applyChanges(remote, conflict.changes), conflict.changes);
+  const invalidAssignment = conflict && assignmentError(applyChanges(remote, conflict.changes), conflict.changes, remote);
   const roster = Array.isArray(remote?.characters) ? remote.characters : [];
   const orderNames = (ids: string[]) => ids.map((id) => roster.find((c) => c.id === id)?.name || id).join(' → ');
   const resolve = async (keepMine: boolean) => {
@@ -100,7 +100,7 @@ export const DurableSaveStatus = ({ store, online }: { store: GameSync; online: 
         </div>
       </>}
       <div className={styles.actions}>
-        {!conflict && (queue.error || state.storageError || hasDraft) && <Button variant="secondary" onClick={() => { void store.retry(); }}>Retry sync</Button>}
+        {(state.storageError || (!conflict && (queue.error || hasDraft))) && <Button variant="secondary" onClick={() => { void store.retry(); }}>Retry sync</Button>}
         {state.error && <Button variant="secondary" onClick={() => window.location.reload()}>Reload game</Button>}
         {(hasDraft || state.storageError) && <Button variant="secondary" onClick={download}>Download drafts</Button>}
         <Button variant="ghost" onClick={() => setOpen(false)}>Close</Button>

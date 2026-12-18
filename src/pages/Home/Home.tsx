@@ -1,9 +1,10 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { PageMeta } from '@/components/app/PageMeta/PageMeta';
 import { PageLayout } from '@/components/app/PageLayout/PageLayout';
 import { createGameWithId, gameIdExists } from '@/lib/game';
 import { clearSessionGameId, saveSessionGameId } from '@/lib/sessionGame';
+import { continueGameSync } from '@/lib/gameSync';
 import { useSessionGameId } from '@/hooks/useSessionGameId';
 import { Button, Heading, Icon, Input, RuleDivider, Stack, Text } from '@/components/ui';
 import styles from './Home.module.css';
@@ -15,6 +16,9 @@ export const Home = () => {
   const [sessionId, setSessionId] = useState('');
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState('');
+
+  // Keep the previous game's debounce and online retries alive until forgotten.
+  useEffect(() => rememberedId ? continueGameSync(rememberedId) : undefined, [rememberedId]);
 
   const handleContinue = useCallback(() => navigate('/game'), [navigate]);
   const handleForget = useCallback(() => {

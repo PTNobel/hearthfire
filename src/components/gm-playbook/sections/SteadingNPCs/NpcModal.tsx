@@ -5,7 +5,7 @@ import { TagInput } from '@/components/fields';
 import type { DropdownGroup } from '@/components/ui';
 import { randomNpcName } from '@/lib/npcNames';
 import type { NpcRelationship } from '@/types';
-import { NPC_TRAITS, EMPTY_FORM } from './npcData';
+import { DuplicateNpcError, NPC_TRAITS, EMPTY_FORM } from './npcData';
 import type { NpcFormState, RelTarget } from './npcData';
 import { RelationshipRepeater } from './RelationshipRepeater';
 import styles from './NpcModal.module.css';
@@ -64,7 +64,13 @@ export const NpcModal = ({ open, onClose, onSave, initial = EMPTY_FORM, title, r
     if (!form.name.trim() || submitting) return;
     setSubmitting(true);
     try { await onSave(form, draft.base.current, draft.recordId.current); }
-    catch { setSaveError('Could not save this NPC. Your form is still open.'); setSubmitting(false); return; }
+    catch (error) {
+      setSaveError(error instanceof DuplicateNpcError
+        ? 'This NPC was already added. Open the existing NPC to make changes.'
+        : 'Could not save this NPC. Your form is still open.');
+      setSubmitting(false);
+      return;
+    }
     await draft.clear().catch(() => {});
     onClose();
   };

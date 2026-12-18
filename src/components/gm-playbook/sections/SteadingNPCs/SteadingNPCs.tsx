@@ -4,7 +4,7 @@ import { Text, Button } from '@/components/ui';
 import type { DropdownGroup } from '@/components/ui';
 import { useOptimisticField } from '@/hooks/useOptimisticField';
 import type { SteadingData, SteadingNPC, NpcRelationship, GameSession } from '@/types';
-import { NPC_CONFIG, buildGroups, buildNameMap } from './npcData';
+import { DuplicateNpcError, NPC_CONFIG, buildGroups, buildNameMap } from './npcData';
 import type { NpcFormState, RelTarget } from './npcData';
 import { NpcModal } from './NpcModal';
 import { NpcRow } from './NpcRow';
@@ -47,8 +47,10 @@ const NpcSection = ({ title, kind, description, npcs, onUpdate, onToggleDead, re
   const closeEdit = useCallback(() => setEditNpc(null), []);
 
   const handleAdd = useCallback((form: NpcFormState, _original: NpcFormState, id: string) => {
-    const npc = { id, ...form };
-    return onUpdate((current) => current.some((item) => item.id === id) ? current.map((item) => item.id === id ? npc : item) : [...current, npc]);
+    return onUpdate((current) => {
+      if (current.some((item) => item.id === id)) throw new DuplicateNpcError();
+      return [...current, { id, ...form }];
+    });
   }, [onUpdate]);
 
   const handleEdit = useCallback((npc: SteadingNPC) => {

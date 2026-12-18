@@ -1,4 +1,4 @@
-import type { FieldChange } from './syncChanges';
+import { sameValue, type FieldChange } from './syncChanges';
 
 export interface DraftEdit {
   id: string;
@@ -12,6 +12,7 @@ export interface DraftEdit {
   orderBefore?: string[];
   deltaRevision?: number;
   waitForReview?: boolean;
+  rejected?: boolean;
   restore?: Record<string, unknown>;
   restoreRevision?: number;
   notesKey?: string;
@@ -82,13 +83,23 @@ export const changeQueue = async (gameId: string, update?: (queue: DraftQueue) =
   });
 };
 
-export const formDraft = async <T>(key: string, update?: { value: T } | { remove: true }): Promise<T | undefined> => {
+export const formDraft = async <T>(key: string, update?: { value: T } | { remove: true; expected?: T }): Promise<T | undefined> => {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const tx = db.transaction('forms', update ? 'readwrite' : 'readonly', { durability: 'strict' });
     const store = tx.objectStore('forms');
-    const request = update ? 'remove' in update ? store.delete(key) : store.put(update.value, key) : store.get(key);
-    tx.oncomplete = () => resolve(request.result as T | undefined);
+    const request = update && 'value' in update ? store.put(update.value, key) : store.get(key);
+    if (update && 'remove' in update) {
+      // Compare and delete under the same write lock, including across tabs.
+      request.onsuccess = () => {
+        if ('expected' in update && !sameValue(request.result, update.expected)) {
+          reject(new Error('The saved draft changed.'));
+          return;
+        }
+        store.delete(key);
+      };
+    }
+    tx.oncomplete = () => resolve(update ? undefined : request.result as T | undefined);
     tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('Could not preserve this form.'));
   });
 };

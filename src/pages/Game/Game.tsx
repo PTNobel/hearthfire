@@ -158,7 +158,7 @@ const GameContent = ({
   const handleConfirmRemove = useCallback(
     () => {
       if (!removingCharacter) return Promise.resolve();
-      return onRemoveCharacter(removingCharacter.id);
+      return onRemoveCharacter(removingCharacter.id, removingCharacter);
     },
     [onRemoveCharacter, removingCharacter],
   );

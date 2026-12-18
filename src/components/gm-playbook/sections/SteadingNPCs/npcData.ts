@@ -53,6 +53,8 @@ export const EMPTY_FORM: NpcFormState = {
   notes: '',
 };
 
+export class DuplicateNpcError extends Error {}
+
 export const NPC_CONFIG = {
   residents: {
     title: 'Residents of Stonetop',

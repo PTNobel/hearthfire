@@ -3,10 +3,10 @@ import { db } from './firebase';
 import { GAMES_COLLECTION, INVALID_WRITE_MESSAGE } from './constants';
 import { BURN_BRIGHTLY_COST, requireBurnBrightly } from './burnBrightly';
 import { generateId } from './id';
-import { parseGameSession, ROLL_LOG_CAP } from './gameParsing';
+import { parseGameSession, ROLL_LOG_CAP, withImprovementIds } from './gameParsing';
 import { isPlainObject } from './typeGuards';
 import { NOTES_CLIENT_ID, NOTES_STALE_MS } from './sharedNotes';
-import { applyChanges, composeChanges, EditConflict, readPath, sameValue, type FieldChange } from './syncChanges';
+import { applyChanges, composeChanges, EditConflict, pathsOverlap, readPath, sameValue, type FieldChange } from './syncChanges';
 import { changeQueue, emptyQueue, type DraftEdit, type DraftQueue } from './syncStorage';
 import type { GameSession } from '@/types';
 
@@ -59,6 +59,24 @@ const splitRolls = (edit: DraftEdit): DraftEdit[] => {
     parts.push({ ...edit, id: `${edit.id}-roll-${parts.length}`, label: 'Dice roll', changes });
   }
   return parts;
+};
+
+// A definitive rejection never committed. A correction from the same editor
+// may replace it, using a fresh receipt and the original shared baseline.
+const recoverRejected = (queue: DraftQueue): DraftQueue => {
+  const failed = queue.conflict;
+  if (!failed?.rejected || failed.changes.length !== 1 || failed.order || failed.deltas || failed.restore) return queue;
+  const change = failed.changes[0];
+  if (typeof change.path.at(-1) !== 'string') return queue;
+  const index = queue.pending.findIndex((edit) => edit.restore || edit.changes.some((c) => pathsOverlap(change.path, c.path)));
+  const correction = queue.pending[index];
+  if (!correction || correction.writer !== failed.writer || correction.generation !== failed.generation
+    || correction.order || correction.deltas || correction.restore || correction.waitForReview
+    || correction.changes.length !== 1 || !sameValue(correction.changes[0].path, change.path)
+    || !sameValue(correction.changes[0].before, change.after) || sameValue(correction.changes[0].after, change.after)) return queue;
+  const pending = [...queue.pending];
+  pending[index] = { ...correction, changes: [{ ...correction.changes[0], before: change.before }] };
+  return { ...queue, conflict: undefined, error: undefined, pending };
 };
 
 // Only independent rolls may pass an unresolved review. Preserve the order
@@ -159,8 +177,15 @@ export interface GameSyncSnapshot {
 
 // Validate the resulting document in the same transaction as the write.
 // Existing broken links should not block unrelated edits or unlinking.
-export const assignmentError = (next: unknown, changes: FieldChange[]): string | undefined => {
+export const assignmentError = (next: unknown, changes: FieldChange[], previous: unknown): string | undefined => {
   for (const { path, after } of changes) {
+    if (path[0] === 'diceRolls' && typeof path[1] === 'object') {
+      const roll = readPath(previous, path.slice(0, 2));
+      const updated = readPath(next, path.slice(0, 2));
+      if (isPlainObject(roll) && roll.burned && (!isPlainObject(updated) || !updated.burned || updated.mod !== roll.mod)) {
+        return 'XP was already spent on this roll. Keep the shared result.';
+      }
+    }
     if (path[0] !== 'characters' || typeof path[1] !== 'object') continue;
     if (path.length === 2 && isPlainObject(after)) {
       const characters = readPath(next, ['characters']);
@@ -199,8 +224,10 @@ const projectEdit = (raw: RawGame, edit: DraftEdit, check = false): RawGame => {
     if (check && (nextSyncMetadata(raw).revision - 1) !== edit.restoreRevision) throw new EditConflict('The game changed while the restore was being prepared. Review the latest game before restoring again.');
     return { ...edit.restore, notesLocks: {}, sync: nextSyncMetadata(raw, edit.id) };
   }
-  let next = applyChanges(raw, edit.changes, check);
-  const error = assignmentError(next, edit.changes);
+  const base = edit.changes.some(({ path }) => path[0] === 'steading' && path[1] === 'gmImprovements')
+    ? withImprovementIds(raw) : raw;
+  let next = applyChanges(base, edit.changes, check);
+  const error = assignmentError(next, edit.changes, raw);
   if (error) {
     if (check) throw new EditConflict(error);
     return raw;
@@ -243,6 +270,7 @@ const projectEdit = (raw: RawGame, edit: DraftEdit, check = false): RawGame => {
 export class GameSync {
   private remote: RawGame | null = null;
   private remoteFromCache = true;
+  private unpersistedBurn?: RawGame;
   private queue: DraftQueue;
   private listeners = new Set<() => void>();
   private unsubscribe?: () => void;
@@ -288,13 +316,17 @@ export class GameSync {
 
   private confirmedBase = (): RawGame | null => {
     const cached = this.queue.cachedGame;
+    if (this.unpersistedBurn && (!cached || nextSyncMetadata(this.unpersistedBurn).revision > nextSyncMetadata(cached).revision)
+      && (!this.remote || nextSyncMetadata(this.unpersistedBurn).revision > nextSyncMetadata(this.remote).revision)) {
+      return withImprovementIds(this.unpersistedBurn);
+    }
     // Another tab can acknowledge a draft in IndexedDB before this tab's
     // live listener receives that revision. Removing the draft must not roll
     // back the UI or remount an open editor against an older version.
     if (cached && (this.remote
       ? nextSyncMetadata(cached).revision > nextSyncMetadata(this.remote).revision
-      : this.remoteFromCache)) return cached;
-    return this.remote;
+      : this.remoteFromCache)) return withImprovementIds(cached);
+    return this.remote && withImprovementIds(this.remote);
   };
 
   private publish = (patch: Partial<GameSyncSnapshot> = {}) => {
@@ -319,6 +351,9 @@ export class GameSync {
     catch { error = "This game's data couldn't be read."; }
     // Status changes preserve data identity, avoiding another game-wide render.
     if (sameValue(raw, this.state.raw)) { raw = this.state.raw; game = this.state.game; }
+    if (this.unpersistedBurn && !patch.storageError) {
+      patch.storageError = 'XP was spent, but the offline copy could not be updated. Keep this page open and retry.';
+    }
     this.state = { ...this.state, ...patch, raw, game, error, queue: this.queue };
     if (raw !== this.dataState.raw || error !== this.dataState.error || this.state.loading !== this.dataState.loading) {
       this.dataState = { raw, game, error, loading: this.state.loading };
@@ -450,7 +485,7 @@ export class GameSync {
           && !last.deltas && !edit.deltas && !last.order && !edit.order && !last.restore && !edit.restore) {
           pending[pending.length - 1] = { ...last, changes: composeChanges(last.changes, edit.changes), releaseLock: last.releaseLock || edit.releaseLock };
         } else pending.push(edit);
-        return { ...queue, pending, cachedGame: confirmed && (!queue.cachedGame || nextSyncMetadata(confirmed).revision > nextSyncMetadata(queue.cachedGame).revision) ? confirmed : queue.cachedGame };
+        return recoverRejected({ ...queue, pending, cachedGame: confirmed && (!queue.cachedGame || nextSyncMetadata(confirmed).revision > nextSyncMetadata(queue.cachedGame).revision) ? confirmed : queue.cachedGame });
       }, initial));
       const ids = new Set(drafts.map((draft) => draft.id));
       this.volatile = this.volatile.filter((draft) => !ids.has(draft.id));
@@ -589,8 +624,12 @@ export class GameSync {
                 pending: [{ ...batch, waitForReview: true }, ...queue.pending] };
             }
             if (error instanceof EditConflict) return { ...queue, sending: undefined, conflict: batch, error: error.message, retryable: false };
+            if (code === 'invalid-argument' || code === 'out-of-range') {
+              return recoverRejected({ ...queue, sending: undefined, conflict: { ...batch, rejected: true },
+                error: INVALID_WRITE_MESSAGE, retryable: false, lastFailure });
+            }
             return { ...queue, retryable, lastFailure,
-              error: code === 'invalid-argument' ? INVALID_WRITE_MESSAGE : 'Could not sync. Your draft is preserved on this device. Retry after checking your connection.' };
+              error: 'Could not sync. Your draft is preserved on this device. Retry after checking your connection.' };
           });
         } catch {
           // The immutable batch remains durable even if local cleanup fails.
@@ -611,11 +650,16 @@ export class GameSync {
     clearTimeout(this.retryTimer); this.retryTimer = undefined;
     try {
       await this.persistVolatile();
+      const burn = this.unpersistedBurn;
       this.queue = await changeQueue(this.gameId, (queue) => {
+        if (burn && (!queue.cachedGame || nextSyncMetadata(burn).revision > nextSyncMetadata(queue.cachedGame).revision)) {
+          queue = { ...queue, cachedGame: burn };
+        }
         // A timer in another tab may outlive the failure it was set for.
         if (failedBatch && (!queue.retryable || queue.sending?.id !== failedBatch)) return queue;
         return { ...queue, error: queue.conflict ? queue.error : undefined, retryable: undefined };
       });
+      if (this.unpersistedBurn === burn) this.unpersistedBurn = undefined;
       this.publish({ storageError: null });
       this.notifyTabs();
       this.schedule(0);
@@ -632,7 +676,7 @@ export class GameSync {
       const { conflict, pending } = conflictReview(queue);
       if (!conflict) return queue;
       if (!sameValue(conflict, reviewedDraft)) throw new Error('Your draft changed. Review the latest version before choosing.');
-      const rebased = { ...conflict, id: generateId(), generation: gameGeneration(remote), leaseToken: undefined,
+      const rebased = { ...conflict, rejected: undefined, id: generateId(), generation: gameGeneration(remote), leaseToken: undefined,
         ...(conflict.order ? { orderBefore: characterIds(remote) } : {}),
         changes: conflict.changes.map((change) => ({ ...change, before: readPath(remote, change.path) })) };
       return { ...queue, conflict: undefined, error: undefined, retryable: undefined, pending: keepMine ? [rebased, ...pending] : pending };
@@ -644,13 +688,21 @@ export class GameSync {
     const generation = gameGeneration(this.state.raw ?? {});
     await this.ready;
     await this.persistVolatile();
-    // The original roll and recent XP edits may still be waiting in the local queue.
+    // Only the roll and eligibility inputs must be settled. A review of an
+    // unrelated field can stay open while this payment commits.
+    const dependsOn = (edit?: DraftEdit) => !!edit && (edit.restore || edit.changes.some(({ path }) =>
+      pathsOverlap(path, ['diceRolls', { id: rollId }])
+      || pathsOverlap(path, ['characters', { id: characterId }, 'level'])
+      || ['statXp', 'statLevel', 'background', 'arcanaMajor'].some((key) =>
+        pathsOverlap(path, ['characters', { id: characterId }, 'data', key]))));
     for (;;) {
       this.queue = await changeQueue(this.gameId);
-      if (!navigator.onLine || this.queue.conflict || this.queue.error || this.state.storageError) {
+      const { conflict, sending, pending } = this.queue;
+      const waiting = dependsOn(sending) || pending.some(dependsOn);
+      if (!navigator.onLine || this.state.storageError || dependsOn(conflict) || (waiting && !canSend(this.queue))) {
         throw new Error('Sync your character and roll before burning XP.');
       }
-      if (!this.queue.sending && !this.queue.pending.length) break;
+      if (!waiting) break;
       await this.send();
     }
     const ref = doc(db, GAMES_COLLECTION, this.gameId);
@@ -687,7 +739,9 @@ export class GameSync {
       this.notifyTabs();
     } catch {
       // The server already charged XP. Keep the paid result visible.
-      this.publish({ storageError: 'XP was spent, but the offline copy could not be updated. Keep this page open and retry.' });
+      if (!this.unpersistedBurn || nextSyncMetadata(committed).revision > nextSyncMetadata(this.unpersistedBurn).revision) {
+        this.unpersistedBurn = committed;
+      }
     }
     this.publish();
   };
@@ -749,6 +803,7 @@ export class GameSync {
 }
 
 const stores = new Map<string, GameSync>();
+export const continueGameSync = (gameId: string) => stores.get(gameId)?.subscribe(() => {});
 export const getGameSync = (gameId: string): GameSync => {
   let store = stores.get(gameId);
   if (!store) { store = new GameSync(gameId); stores.set(gameId, store); }
