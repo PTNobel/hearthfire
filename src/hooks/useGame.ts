@@ -86,6 +86,11 @@ export const useGame = (gameId: string): UseGameResult => {
     if (!character) return Promise.reject(new Error('This character no longer exists.'));
     const base = { ...character.data, ...original };
     const next = mergeRecord(base, patch) as CharacterData;
+    // The leveled checklist supplies both snapshots. An omitted item was
+    // unchecked, so diff the snapshots before merging with any concurrent edits.
+    if (original?.typeMoveCheckListLevels && patch.typeMoveCheckListLevels) {
+      next.typeMoveCheckListLevels = patch.typeMoveCheckListLevels;
+    }
     if (patch.deleteFeatureKeys?.length && next.playbookFeatures) {
       next.playbookFeatures = { ...next.playbookFeatures };
       for (const key of patch.deleteFeatureKeys) delete next.playbookFeatures[key];

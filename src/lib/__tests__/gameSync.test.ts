@@ -53,6 +53,21 @@ describe('roll synchronization', () => {
     expect(store.getSnapshot().queue.error).toBeUndefined();
   });
 
+  it('reschedules a newer failed batch after the other tab closes', async () => {
+    const store = await client();
+    await store.enqueue(base, diffValues('Game', 'Renamed', ['name']), 'Name');
+    await store.enqueue(base, rollChange, 'Dice roll');
+    vi.mocked(runTransaction).mockRejectedValueOnce({ code: 'unavailable' });
+    await send(store);
+    const old = store.getSnapshot().queue.sending!.id;
+    // The other tab finished the first batch, failed on the next, then closed.
+    await changeQueue(id, (q) => ({ ...q, sending: q.pending[0], pending: [] }));
+    await store.retry(old);
+    expect(store.getSnapshot().queue.retryable).toBe(true);
+    await waitFor(() => expect(store.getSnapshot().queue.sending).toBeUndefined(), { timeout: 3500 });
+    expect(firestoreStore.get('games/' + id)?.diceRolls).toEqual([roll]);
+  });
+
   it('does not automatically retry a permission denial or retain arbitrary error text', async () => {
     const store = await client();
     await store.enqueue(base, rollChange, 'Dice roll');
@@ -82,6 +97,21 @@ describe('roll synchronization', () => {
       }
       expect(attempt).toHaveBeenCalledOnce();
     } finally { vi.useRealTimers(); }
+  });
+
+  it('keeps a separate HP edit when accepting the shared character name', async () => {
+    const character = { id: 'c', name: 'C', playbook: 'heavy', level: 1, data: { statHp: '10' } };
+    const game = { ...base, characters: [character] };
+    firestoreStore.set('games/' + id, game);
+    const store = await client();
+    await store.enqueue(game, diffValues('C', 'Mine', ['characters', { id: 'c' }, 'name']), 'Name');
+    await store.enqueue(game, diffValues('10', '8', ['characters', { id: 'c' }, 'data', 'statHp']), 'HP');
+    firestoreStore.set('games/' + id, { ...game, characters: [{ ...character, name: 'Theirs' }] });
+    await send(store);
+    expect(store.getSnapshot().queue.conflict?.changes).toHaveLength(1);
+    await store.resolveConflict(false);
+    await store.send();
+    expect(firestoreStore.get('games/' + id)?.characters).toEqual([{ ...character, name: 'Theirs', data: { statHp: '8' } }]);
   });
 
   it('keeps a roll and its mode change when resolving an unrelated conflict', async () => {

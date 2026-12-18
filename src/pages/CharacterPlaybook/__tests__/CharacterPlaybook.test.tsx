@@ -38,6 +38,7 @@ vi.mock('@/hooks/useGame', () => ({
 beforeEach(() => {
   clearSessionGameId();
   saveSessionGameId('game-1');
+  mockGame.diceRolls = [];
   logRoll.mockReset();
   logRoll.mockResolvedValue(undefined);
 });
@@ -56,16 +57,21 @@ describe('CharacterPlaybook', () => {
 
     await user.click(screen.getAllByLabelText(/^Roll \+/)[0]);
     expect(logRoll).toHaveBeenCalledTimes(1);
+    mockGame.diceRolls!.push(logRoll.mock.calls[0][0]);
 
     await user.click(screen.getAllByRole('button', { name: 'Adv', hidden: true })[0]);
     expect(logRoll).toHaveBeenCalledTimes(2);
 
     const [first, second] = logRoll.mock.calls.map(([roll]) => roll);
     expect(second.id).toBe(first.id);
+    expect(second.createdAt).toBe(first.createdAt);
     expect(second.characterId).toBe('char-1');
     expect(second.mode).toBe('adv');
     // The first two dice survive the switch; only a third is added.
     expect(second.dice.slice(0, 2)).toEqual(first.dice);
-    // Full-page render plus two clicks: well under the 5s default locally, but CI runners are several times slower.
+    // Simulate the original rolling out of the shared history.
+    mockGame.diceRolls!.pop();
+    await user.click(screen.getAllByRole('button', { name: 'Dis', hidden: true })[0]);
+    expect(logRoll).toHaveBeenCalledTimes(2);
   }, 20000);
 });

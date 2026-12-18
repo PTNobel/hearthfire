@@ -24,6 +24,18 @@ const syncErrorCode = (error: unknown): string =>
   isPlainObject(error) && typeof error.code === 'string' && KNOWN_CODES.has(error.code)
     ? error.code : 'unclassified';
 
+// Each user action must remain independently reviewable. Coalesce repeated
+// typing, notes releases, and mode changes to the same roll only.
+const sameTarget = (a: DraftEdit, b: DraftEdit): boolean => {
+  if (a.notesKey) return a.notesKey === b.notesKey;
+  const path = a.changes[0]?.path;
+  if (!path) return false;
+  if (path[0] === 'diceRolls' && typeof path[1] === 'object') {
+    return [...a.changes, ...b.changes].every((c) => sameValue(c.path.slice(0, 2), path.slice(0, 2)));
+  }
+  return a.changes.length === 1 && b.changes.length === 1 && sameValue(path, b.changes[0].path);
+};
+
 // A review decision applies to an entire batch. Separate independent rolls
 // before freezing a batch, keeping mode changes with their original roll.
 // Deterministic IDs also let us preview older mixed conflicts without writing.
@@ -116,6 +128,22 @@ export interface GameSyncSnapshot {
   syncing: boolean;
 }
 
+// Check the post-edit document so creating a resident and linking the slot
+// in one transaction is valid. Distinct slot paths can race for the same NPC.
+export const crewLinkError = (next: unknown, changes: FieldChange[]): string | undefined => {
+  for (const { path, after } of changes) {
+    if (path[0] !== 'characters' || path[4] !== 'crewNpcLinks' || path.length !== 6 || typeof after !== 'string') continue;
+    const links = readPath(next, path.slice(0, -1));
+    if (isPlainObject(links) && Object.entries(links).some(([slot, id]) => slot !== path[5] && id === after)) {
+      return 'This NPC is already linked to another crew member.';
+    }
+    if (!['residents', 'neighbors'].some((section) => readPath(next, ['steading', section, { id: after }]))) {
+      return 'This Steading NPC no longer exists.';
+    }
+  }
+  return undefined;
+};
+
 const projectEdit = (raw: RawGame, edit: DraftEdit, check = false): RawGame => {
   if (check && gameGeneration(raw) !== edit.generation) throw new EditConflict('This game was restored. Review your earlier draft.');
   if (edit.restore) {
@@ -123,6 +151,10 @@ const projectEdit = (raw: RawGame, edit: DraftEdit, check = false): RawGame => {
     return { ...edit.restore, notesLocks: {}, sync: nextSyncMetadata(raw, edit.id) };
   }
   let next = applyChanges(raw, edit.changes, check);
+  if (check) {
+    const error = crewLinkError(next, edit.changes);
+    if (error) throw new EditConflict(error);
+  }
   if (edit.deltas) {
     const { characterId, values } = edit.deltas;
     if (!Array.isArray(next.characters) || !next.characters.some((c) => c.id === characterId)) {
@@ -323,7 +355,7 @@ export class GameSync {
           });
         }
         if (last && last.writer === this.writer && last.generation === edit.generation
-          && last.notesKey === edit.notesKey && last.leaseToken === edit.leaseToken
+          && last.notesKey === edit.notesKey && last.leaseToken === edit.leaseToken && sameTarget(last, edit)
           && !last.deltas && !edit.deltas && !last.order && !edit.order && !last.restore && !edit.restore) {
           pending[pending.length - 1] = { ...last, changes: composeChanges(last.changes, edit.changes), releaseLock: last.releaseLock || edit.releaseLock };
         } else pending.push(edit);
@@ -416,8 +448,9 @@ export class GameSync {
         observed(raw);
         if (isPlainObject(raw.sync) && Number(raw.sync.protocol) > SYNC_PROTOCOL) throw new Error('Reload Hearthfire before syncing.');
         let next = projectEdit(raw, batch, true);
-        if (Array.isArray(next.diceRolls)) {
-          next = { ...next, diceRolls: [...next.diceRolls].sort((a, b) => a.createdAt - b.createdAt).slice(-ROLL_LOG_CAP) };
+        // Inserts append in commit order. A player's clock can be arbitrarily far behind.
+        if (Array.isArray(next.diceRolls) && next.diceRolls.length > ROLL_LOG_CAP) {
+          next = { ...next, diceRolls: next.diceRolls.slice(-ROLL_LOG_CAP) };
         }
         if (batch.notesKey) {
           const key = batch.notesKey;
@@ -479,6 +512,9 @@ export class GameSync {
       this.publish({ storageError: null });
       this.notifyTabs();
       this.schedule(0);
+      // A different tab may have advanced to a new failed batch and then closed.
+      if (failedBatch && failedBatch !== this.queue.sending?.id) this.retryCount = 0;
+      this.scheduleRetry();
     } catch { this.publish({ storageError: 'Could not access local drafts. Keep this page open.' }); }
   };
 

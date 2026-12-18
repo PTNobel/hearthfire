@@ -287,15 +287,17 @@ const CharacterSheet = ({
   const [arrangeStatus, announce] = useState('');
   const headerRef = useRef<HTMLDivElement>(null);
 
-  // Turn a move roll into a shared-log entry stamped with this character's identity and the current time,
-  // then fire-and-forget the write (a dropped log entry is acceptable UX; reportSave surfaces failures).
+  const toast = useToastOptional();
   const handleRoll = useCallback(
     (moveName: string, report: RollReport) => {
-      const createdAt = Date.now();
+      const rollId = `${character.id}-${report.rollId}`;
+      const previous = game.diceRolls?.find((roll) => roll.id === rollId);
+      if (report.modeChange && !previous) {
+        toast?.addToast('This roll is no longer in the shared log. The change is local only.', 'error');
+        return;
+      }
       const roll: LoggedRoll = {
-        // Keyed on the roll's own id, not the timestamp: switching a roll to advantage/disadvantage
-        // re-reports the same roll, and logRoll's id-merge then edits that entry instead of adding one.
-        id: `${character.id}-${report.rollId}`,
+        id: rollId,
         characterId: character.id,
         characterName: character.name?.trim() || '',
         moveName,
@@ -308,16 +310,15 @@ const CharacterSheet = ({
         mode: report.mode,
         band: report.band,
         ...(report.burned ? { burned: true } : {}),
-        createdAt,
+        createdAt: previous?.createdAt ?? Date.now(),
       };
       logRoll(roll).catch(() => {});
     },
-    [logRoll, character.id, character.name],
+    [logRoll, character.id, character.name, game.diceRolls, toast],
   );
 
   // One roll context for the whole sheet, so every Move — Moves tab, Arcana mysteries, inserts — offers
   // rolling without threading. Memoized so the value reference only changes when the data or callback do.
-  const toast = useToastOptional();
   const onBurn = useCallback(async (rollId: string, total: number, band: string | null) => {
     try {
       await getGameSync(id).burnRoll(character.id, `${character.id}-${rollId}`, total, band);
