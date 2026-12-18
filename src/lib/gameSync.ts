@@ -67,7 +67,7 @@ const recoverRejected = (queue: DraftQueue): DraftQueue => {
   const failed = queue.conflict;
   if (!failed?.rejected || failed.changes.length !== 1 || failed.order || failed.deltas || failed.restore) return queue;
   const change = failed.changes[0];
-  if (typeof change.path.at(-1) !== 'string') return queue;
+  if (typeof change.path[change.path.length - 1] !== 'string') return queue;
   const index = queue.pending.findIndex((edit) => edit.restore || edit.changes.some((c) => pathsOverlap(change.path, c.path)));
   const correction = queue.pending[index];
   if (!correction || correction.writer !== failed.writer || correction.generation !== failed.generation
