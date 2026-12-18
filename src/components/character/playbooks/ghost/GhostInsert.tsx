@@ -2,25 +2,11 @@ import { useCallback } from 'react';
 import { usePlaybookField } from '@/hooks/usePlaybookField';
 import { useCrewSave } from '../shared/useCrewSave';
 import { Move } from '../../Move';
-import type { MoveDefinition, PlaybookSectionProps } from '@/types';
+import type { PlaybookSectionProps } from '@/types';
 import { InsertLayout } from '../shared/InsertLayout';
 import { resolvePlaybookFeatures } from '@/lib/resolvePlaybookFeatures';
-import { GHOST_MOVES, GHOST_CONSEQUENCE_LABELS } from '@/lib/moves/inserts';
+import { GHOST_MOVES, GHOST_CONSEQUENCE_LABELS, POLTERGEIST_MOVE } from '@/lib/moves/inserts';
 import styles from './GhostInsert.module.css';
-
-const POLTERGEIST_MOVE: MoveDefinition = {
-  id: 'ghost-poltergeist-fury',
-  name: 'Poltergeist — Fury',
-  rightControl: [{ type: 'dot', number: 4, label: 'Fury' }],
-  body: [
-    { kind: 'para', text: 'Spend Fury, 1-for-1, to:' },
-    { kind: 'list', items: [
-      'Shatter, break, or destroy a number of small mundane objects, or one big object.',
-      'Hurl an object at someone and roll +DEX: **on a 10+**, deal your damage (*forceful*); **on a 7-9**, deal your damage (*forceful*) but lose 1d4 HP.',
-      'Attack someone with telekinetic force and roll +INT: **on a 10+**, fling them to a place you can see and pin them there, spending 1 HP each time they make a committed effort to break free; **on a 7-9**, as 10+, but you also lose 1d4 HP.',
-    ] },
-  ],
-};
 
 const GHOST_KEYS = {
   instinct: 'ghostInstinct',

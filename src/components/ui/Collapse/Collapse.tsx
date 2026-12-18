@@ -6,16 +6,22 @@ import styles from './Collapse.module.css';
 interface CollapseProps {
   label: string;
   defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   children: ReactNode;
   className?: string;
   action?: ReactNode;
 }
 
-export const Collapse = ({ label, defaultOpen = false, children, className, action }: CollapseProps) => {
-  const [open, setOpen] = useState(defaultOpen);
+export const Collapse = ({ label, defaultOpen = false, open: controlledOpen, onOpenChange, children, className, action }: CollapseProps) => {
+  const [localOpen, setLocalOpen] = useState(defaultOpen);
+  const open = controlledOpen ?? localOpen;
   const id = useId();
   const cx = clsx(styles.root, open && styles.open, className);
-  const handleToggle = () => setOpen(v => !v);
+  const handleToggle = () => {
+    if (controlledOpen === undefined) setLocalOpen(!open);
+    onOpenChange?.(!open);
+  };
 
   return (
     <div className={cx}>

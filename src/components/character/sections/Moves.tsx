@@ -3,11 +3,13 @@ import { useLatest } from '@/hooks/useLatest';
 import { useCharacterField } from '@/hooks/useCharacterField';
 import { usePlaybookMoves } from '@/hooks/usePlaybookMoves';
 import { PlaybookSection } from '@/components/playbook/PlaybookSection';
-import { Collapse, Text, Toggle } from '@/components/ui';
+import { Button, Collapse, Input, Text, Toggle } from '@/components/ui';
 import { Move } from '../Move';
 import { CustomMoves } from './CustomMoves';
 import type { MoveDefinition } from '@/types';
 import { BASIC_MOVES, SPECIAL_MOVES, FOLLOWER_MOVES, EXPEDITION_MOVES, HOMEFRONT_MOVES, BACKGROUND_FORCED_MOVES, BACKGROUND_FORCED_CHECKLIST } from '@/lib/moves';
+import { moveSearchText, normalizeMoveSearchText } from '@/lib/moves/moveSearchText';
+import { customMoveDefinition, extraKnownMoves } from './playerMoveSearch';
 import { getLockReason } from '@/lib/moveLockReason';
 import { getPlaybook } from '@/lib/constants';
 import { readSelectedMovesOnly, writeSelectedMovesOnly } from '@/lib/selectedMovesPreference';
@@ -30,8 +32,17 @@ const STATIC_SECTIONS: MoveSectionProps[] = [
   { label: 'Homefront Moves', helperText: "These moves apply during downtime, or when you're interacting with a steading's population and resources.", moves: HOMEFRONT_MOVES, emptyText: 'No homefront moves yet.' },
 ];
 
-const MoveSection = ({ label, helperText, moves, emptyText }: MoveSectionProps) => (
-  <Collapse label={label}>
+const SECTION_KEYS = [...STATIC_SECTIONS.map((section) => section.label), 'custom', 'playbook'];
+const SHARED_MOVES = STATIC_SECTIONS.flatMap(({ moves }) =>
+  moves.map((move) => ({ move, text: moveSearchText(move) })));
+
+interface SectionState {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+const MoveSection = ({ label, helperText, moves, emptyText, open, onOpenChange }: MoveSectionProps & SectionState) => (
+  <Collapse label={label} open={open} onOpenChange={onOpenChange}>
     <Text color="muted" className={styles.helperText}>{helperText}</Text>
     {moves.length > 0 ? (
       <div className={styles.moveGrid}>
@@ -53,6 +64,22 @@ interface MovesProps extends PlaybookSectionProps {
 
 export const Moves = ({ playbook, data, onSave, level, characterId }: MovesProps) => {
   const typeMoves = usePlaybookMoves(playbook);
+  const [expanded, setExpanded] = useState<string[]>(['playbook']);
+  const allExpanded = expanded.length === SECTION_KEYS.length;
+  const sectionState = (key: string): SectionState => ({
+    open: expanded.includes(key),
+    onOpenChange: (open) => setExpanded((prev) => open ? [...prev, key] : prev.filter((k) => k !== key)),
+  });
+  const [query, setQuery] = useState('');
+  const search = normalizeMoveSearchText(query);
+  const matches = useMemo(() => {
+    if (!search) return [];
+    return [
+      ...SHARED_MOVES.filter(({ text }) => text.includes(search)).map(({ move }) => move),
+      ...extraKnownMoves(playbook, data).filter((move) => moveSearchText(move).includes(search)),
+      ...(data?.customMoves ?? []).map(customMoveDefinition).filter((move) => moveSearchText(move).includes(search)),
+    ];
+  }, [search, data, playbook]);
   // Hoisted so the memo deps match what the React Compiler infers (a bare
   // `background`, not `data?.background`), letting it optimize instead of skip.
   const background = data?.background;
@@ -178,8 +205,11 @@ export const Moves = ({ playbook, data, onSave, level, characterId }: MovesProps
   }, [typeMoves, forcedMoveIds, selected]);
 
   const visibleTypeMoves = useMemo(
-    () => isHideUnselected ? sortedTypeMoves.filter((m) => m.isSelected) : sortedTypeMoves,
-    [sortedTypeMoves, isHideUnselected]
+    () => {
+      if (search) return sortedTypeMoves.filter(({ isSelected, move }) => isSelected && moveSearchText(move).includes(search));
+      return isHideUnselected ? sortedTypeMoves.filter((m) => m.isSelected) : sortedTypeMoves;
+    },
+    [sortedTypeMoves, isHideUnselected, search]
   );
 
   // boundHandlers only carries stable handler fns; the Compiler treats it as
@@ -228,39 +258,72 @@ export const Moves = ({ playbook, data, onSave, level, characterId }: MovesProps
     );
   }), [visibleTypeMoves, typeMoves, level, selected, takes, uses, uses2, checkListLevels, checkLists, data?.typeMoveTakeNotes, forcedCheckList, boundHandlers, effectiveSelected]);
   /* eslint-enable react-hooks/refs */
+  const resultCount = visibleTypeMoves.length + matches.length;
 
   return (
     <PlaybookSection title="Moves">
       <div className={styles.collapseStack}>
-        {STATIC_SECTIONS.map((s) => (
-          <MoveSection key={s.label} {...s} />
-        ))}
-        <CustomMoves data={data} onSave={onSave} />
-
-        <Collapse
-          label={`${playbookLabel} Moves`}
-          defaultOpen
-          action={
-            <Toggle
-              label="Selected only"
-              checked={isHideUnselected}
-              onChange={handleHideUnselected}
-            />
-          }
-        >
-          {playbookHelperText && (
-            <Text color="muted" className={styles.helperText}>{playbookHelperText}</Text>
-          )}
-          {visibleTypeMoves.length > 0 ? (
-            <div className={styles.moveGrid}>{moveNodes}</div>
+        <div className={styles.toolbar}>
+          <Input
+            type="search"
+            aria-label="Search known moves"
+            placeholder="Search known moves by name or text…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {search ? (
+            <Button type="button" variant="secondary" size="sm" onClick={() => setQuery('')}>Clear</Button>
           ) : (
-            <Text color="muted">
-              {sortedTypeMoves.length === 0
-                ? `No moves for ${playbookLabel} have been defined yet.`
-                : 'No moves selected.'}
-            </Text>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setExpanded(allExpanded ? [] : SECTION_KEYS)}>
+              {allExpanded ? 'Collapse all' : 'Expand all'}
+            </Button>
           )}
-        </Collapse>
+        </div>
+        {!search && STATIC_SECTIONS.map((s) => (
+          <MoveSection key={s.label} {...s} {...sectionState(s.label)} />
+        ))}
+        <CustomMoves data={data} onSave={onSave} hidden={!!search} {...sectionState('custom')} />
+
+        {search ? (
+          <>
+            <div role="status">
+              <Text color="muted">
+                {resultCount === 0
+                  ? 'No known moves match your search.'
+                  : `${resultCount} ${resultCount === 1 ? 'move' : 'moves'} found`}
+              </Text>
+            </div>
+            <div className={styles.moveGrid}>
+              {moveNodes}
+              {matches.map((move) => <Move key={move.id} title={move.name} move={move} />)}
+            </div>
+          </>
+        ) : (
+          <Collapse
+            label={`${playbookLabel} Moves`}
+            {...sectionState('playbook')}
+            action={
+              <Toggle
+                label="Selected only"
+                checked={isHideUnselected}
+                onChange={handleHideUnselected}
+              />
+            }
+          >
+            {playbookHelperText && (
+              <Text color="muted" className={styles.helperText}>{playbookHelperText}</Text>
+            )}
+            {visibleTypeMoves.length > 0 ? (
+              <div className={styles.moveGrid}>{moveNodes}</div>
+            ) : (
+              <Text color="muted">
+                {sortedTypeMoves.length === 0
+                  ? `No moves for ${playbookLabel} have been defined yet.`
+                  : 'No moves selected.'}
+              </Text>
+            )}
+          </Collapse>
+        )}
       </div>
     </PlaybookSection>
   );
