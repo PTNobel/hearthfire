@@ -61,6 +61,35 @@ const splitRolls = (edit: DraftEdit): DraftEdit[] => {
   return parts;
 };
 
+// Only independent rolls may pass an unresolved review. Preserve the order
+// of changes to each roll and never cross a restore or a character creation.
+const nextPending = (queue: DraftQueue): number => {
+  if (!queue.conflict) return queue.error || !queue.pending.length ? -1 : 0;
+  const blocked = new Set<string>();
+  const characters = new Set<string>();
+  for (const edit of [queue.conflict, ...queue.pending]) {
+    if (edit.restore) break;
+    const first = edit.changes[0];
+    const id = first?.path[1];
+    if (edit !== queue.conflict && !edit.waitForReview && !edit.deltas && !edit.order && !edit.notesKey
+      && first?.path[0] === 'diceRolls' && typeof id === 'object' && !blocked.has(id.id)
+      && edit.changes.every((c) => c.path[0] === 'diceRolls' && sameValue(c.path[1], id))
+      && !(isPlainObject(first.after) && characters.has(String(first.after.characterId)))) {
+      return queue.pending.indexOf(edit);
+    }
+    for (const { path } of edit.changes) {
+      if (typeof path[1] !== 'object') continue;
+      if (path[0] === 'diceRolls') blocked.add(path[1].id);
+      if (path[0] === 'characters' && path.length === 2) characters.add(path[1].id);
+    }
+  }
+  return -1;
+};
+
+const canSend = (queue: DraftQueue) => queue.sending
+  ? queue.conflict ? !queue.retryable : !queue.error
+  : nextPending(queue) >= 0;
+
 // Old clients could leave a separate conflicted batch for every keystroke.
 // Preview the latest whole-document notes from that writer without changing
 // storage. Only an explicit review decision removes the intermediate drafts.
@@ -128,21 +157,41 @@ export interface GameSyncSnapshot {
   syncing: boolean;
 }
 
-// Check the post-edit document so creating a resident and linking the slot
-// in one transaction is valid. Distinct slot paths can race for the same NPC.
-export const crewLinkError = (next: unknown, changes: FieldChange[]): string | undefined => {
+// Validate the resulting document in the same transaction as the write.
+// Existing broken links should not block unrelated edits or unlinking.
+export const assignmentError = (next: unknown, changes: FieldChange[]): string | undefined => {
   for (const { path, after } of changes) {
-    if (path[0] !== 'characters' || path[4] !== 'crewNpcLinks' || path.length !== 6 || typeof after !== 'string') continue;
-    const links = readPath(next, path.slice(0, -1));
-    if (isPlainObject(links) && Object.entries(links).some(([slot, id]) => slot !== path[5] && id === after)) {
-      return 'This NPC is already linked to another crew member.';
+    if (path[0] !== 'characters' || typeof path[1] !== 'object') continue;
+    if (path.length === 2 && isPlainObject(after)) {
+      const characters = readPath(next, ['characters']);
+      if (Array.isArray(characters) && characters.some((c) => c.id !== after.id && c.playbook === after.playbook)) {
+        return 'Another character already uses this playbook.';
+      }
     }
-    if (!['residents', 'neighbors'].some((section) => readPath(next, ['steading', section, { id: after }]))) {
+    const entries = readPath(next, path.slice(0, 5));
+    let npcId: unknown;
+    if (path[4] === 'crewNpcLinks' && path.length === 6) {
+      npcId = after;
+      if (typeof npcId === 'string' && isPlainObject(entries)
+        && Object.values(entries).filter((id) => id === npcId).length > 1) {
+        return 'This NPC is already linked to another crew member.';
+      }
+    } else if (path[4] === 'followers' && typeof path[5] === 'object') {
+      npcId = path[6] === 'npcId' ? after : path.length === 6 && isPlainObject(after) ? after.npcId : undefined;
+      if (typeof npcId === 'string' && Array.isArray(entries)
+        && entries.filter((f) => f.npcId === npcId).length > 1) {
+        return 'This NPC is already linked to another follower.';
+      }
+    }
+    if (typeof npcId === 'string' && !['residents', 'neighbors'].some((section) =>
+      readPath(next, ['steading', section, { id: npcId }]))) {
       return 'This Steading NPC no longer exists.';
     }
   }
   return undefined;
 };
+
+const characterIds = (raw: RawGame): string[] => Array.isArray(raw.characters) ? raw.characters.map((c) => c.id) : [];
 
 const projectEdit = (raw: RawGame, edit: DraftEdit, check = false): RawGame => {
   if (check && gameGeneration(raw) !== edit.generation) throw new EditConflict('This game was restored. Review your earlier draft.');
@@ -151,9 +200,10 @@ const projectEdit = (raw: RawGame, edit: DraftEdit, check = false): RawGame => {
     return { ...edit.restore, notesLocks: {}, sync: nextSyncMetadata(raw, edit.id) };
   }
   let next = applyChanges(raw, edit.changes, check);
-  if (check) {
-    const error = crewLinkError(next, edit.changes);
-    if (error) throw new EditConflict(error);
+  const error = assignmentError(next, edit.changes);
+  if (error) {
+    if (check) throw new EditConflict(error);
+    return raw;
   }
   if (edit.deltas) {
     const { characterId, values } = edit.deltas;
@@ -169,6 +219,17 @@ const projectEdit = (raw: RawGame, edit: DraftEdit, check = false): RawGame => {
     }) };
   }
   if (edit.order && Array.isArray(next.characters)) {
+    // Compare only surviving members of the original roster. Concurrent
+    // additions and removals can still merge with a drag.
+    if (check && edit.orderBefore) {
+      const current = characterIds(next);
+      const common = new Set(edit.orderBefore.filter((id) => current.includes(id) && edit.order?.includes(id)));
+      const shared = current.filter((id) => common.has(id));
+      if (!sameValue(shared, edit.orderBefore.filter((id) => common.has(id)))
+        && !sameValue(shared, edit.order.filter((id) => common.has(id)))) {
+        throw new EditConflict('The character order changed on another screen.');
+      }
+    }
     const byId = new Map(next.characters.map((c) => [c.id, c]));
     const requested = new Set(edit.order);
     next = { ...next, characters: [
@@ -196,6 +257,18 @@ export class GameSync {
   private ready: Promise<void> = Promise.resolve();
   private holds = new Map<string, string>();
   private claims = new Map<string, string>();
+  private observedLocks = new Map<string, { lock: unknown; since: number }>();
+
+  // Compare unchanged heartbeats using elapsed time on this device. A fresh
+  // observer waits one lease interval, regardless of the writer's wall clock.
+  private lockActive = (key: string, lock: unknown): boolean => {
+    const seen = this.observedLocks.get(key);
+    if (!seen || !sameValue(seen.lock, lock)) {
+      this.observedLocks.set(key, { lock, since: performance.now() });
+      return true;
+    }
+    return performance.now() - seen.since < NOTES_STALE_MS;
+  };
   private writer = generateId();
   private volatile: DraftEdit[] = [];
   private localChain: Promise<void> = Promise.resolve();
@@ -227,7 +300,15 @@ export class GameSync {
     let raw = confirmed;
     if (raw) {
       for (const edit of [this.queue.sending, this.queue.conflict, ...this.queue.pending, ...this.volatile]) {
-        if (edit && !(isPlainObject(confirmed?.sync) && confirmed.sync.lastWrite === edit.id)) raw = projectEdit(raw, edit);
+        // Only a committed restore can replace the visible game. Drafts
+        // from another generation remain recoverable in review.
+        if (!edit || edit.restore || edit.generation !== gameGeneration(raw)) continue;
+        if (isPlainObject(confirmed?.sync) && confirmed.sync.lastWrite === edit.id) continue;
+        // A later write can obscure the receipt of a committed adjustment.
+        // Show confirmed stats until the receipt check settles that ambiguity.
+        if (edit.deltas && (edit === this.queue.conflict || (edit === this.queue.sending
+          && edit.deltaRevision !== nextSyncMetadata(confirmed ?? {}).revision - 1))) continue;
+        raw = projectEdit(raw, edit);
       }
     }
     let game: GameSession | null = null;
@@ -279,6 +360,13 @@ export class GameSync {
         this.loadedRemote = true;
         this.remoteFromCache = snapshot.metadata?.fromCache ?? false;
         this.remote = snapshot.exists() ? snapshot.data() : null;
+        const locks = this.remote?.notesLocks;
+        if (isPlainObject(locks)) {
+          for (const [key, lock] of Object.entries(locks)) {
+            if (isPlainObject(lock)) this.lockActive(key, lock);
+            else this.observedLocks.delete(key);
+          }
+        }
         const sync = this.remote?.sync;
         const incompatible = isPlainObject(sync) && typeof sync.protocol === 'number' && sync.protocol > SYNC_PROTOCOL;
         this.publish({ loading: !this.hydrated, error: incompatible ? 'A newer Hearthfire version is required. Reload this page.' : null });
@@ -309,6 +397,7 @@ export class GameSync {
   stop = () => {
     this.unsubscribe?.(); this.unsubscribe = undefined;
     this.channel?.close(); this.channel = undefined;
+    this.observedLocks.clear();
     clearTimeout(this.timer); this.timer = undefined;
     clearTimeout(this.retryTimer); this.retryTimer = undefined;
     if (!this.volatile.length) {
@@ -355,7 +444,7 @@ export class GameSync {
           });
         }
         if (last && last.writer === this.writer && last.generation === edit.generation
-          && last.notesKey === edit.notesKey && last.leaseToken === edit.leaseToken && sameTarget(last, edit)
+          && !last.waitForReview && last.notesKey === edit.notesKey && last.leaseToken === edit.leaseToken && sameTarget(last, edit)
           && !last.deltas && !edit.deltas && !last.order && !edit.order && !last.restore && !edit.restore) {
           pending[pending.length - 1] = { ...last, changes: composeChanges(last.changes, edit.changes), releaseLock: last.releaseLock || edit.releaseLock };
         } else pending.push(edit);
@@ -373,6 +462,7 @@ export class GameSync {
     const edit: DraftEdit = {
       id: generateId(), writer: this.writer, generation: gameGeneration(base), label, changes,
       createdAt: Date.now(), ...extra,
+      ...(extra.order ? { orderBefore: extra.orderBefore ?? characterIds(base) } : {}),
       ...(extra.restore ? { restoreRevision: nextSyncMetadata(base).revision - 1 } : {}),
       ...(extra.notesKey ? { notesClient: NOTES_CLIENT_ID } : {}),
     };
@@ -396,14 +486,14 @@ export class GameSync {
     if (this.timer !== undefined && delay > 0) return;
     clearTimeout(this.timer);
     this.timer = undefined;
-    if (!this.listeners.size || this.running || this.state.storageError || this.queue.conflict || this.queue.error || !navigator.onLine) return;
-    if (this.queue.sending || this.queue.pending.length) {
+    if (!this.listeners.size || this.running || this.state.storageError || !navigator.onLine) return;
+    if (canSend(this.queue)) {
       this.timer = setTimeout(() => { this.timer = undefined; void this.send(); }, delay);
     }
   };
 
   private scheduleRetry = () => {
-    if (this.retryTimer || !this.listeners.size || !navigator.onLine || !this.queue.retryable || this.queue.conflict) return;
+    if (this.retryTimer || !this.listeners.size || !navigator.onLine || !this.queue.retryable || !this.queue.sending) return;
     const delay = Math.min(30_000, 1000 * 2 ** Math.min(this.retryCount++, 5));
     const failed = this.queue.sending?.id;
     if (!failed) return;
@@ -427,13 +517,18 @@ export class GameSync {
     try {
       await this.ready;
       this.queue = await changeQueue(this.gameId, (queue) => {
-        if (queue.sending || queue.conflict || queue.error || !queue.pending.length) return queue;
-        const [first, ...pending] = queue.pending;
+        if (queue.sending) return queue;
+        const index = nextPending(queue);
+        if (index < 0) return queue;
+        const pending = [...queue.pending];
+        const [first] = pending.splice(index, 1);
         const [sending, ...rolls] = splitRolls(first);
-        return { ...queue, sending, pending: [...rolls, ...pending] };
+        pending.splice(index, 0, ...rolls);
+        if (sending.deltas) sending.deltaRevision = nextSyncMetadata(this.confirmedBase() ?? {}).revision - 1;
+        return { ...queue, sending, pending };
       });
       edit = this.queue.sending;
-      if (!edit || this.queue.conflict || this.queue.error) return;
+      if (!edit || !canSend(this.queue)) return;
       const batch = edit;
       this.publish({ syncing: true });
       this.notifyTabs();
@@ -455,7 +550,7 @@ export class GameSync {
         if (batch.notesKey) {
           const key = batch.notesKey;
           const lock = isPlainObject(raw.notesLocks) ? raw.notesLocks[key] : undefined;
-          const activeOther = isPlainObject(lock) && lock.clientId !== batch.notesClient && Date.now() - Number(lock.at) < NOTES_STALE_MS;
+          const activeOther = isPlainObject(lock) && lock.clientId !== batch.notesClient && this.lockActive(key, lock);
           const staleToken = batch.leaseToken && (!isPlainObject(lock) || lock.token !== batch.leaseToken);
           const changesContent = batch.changes.some((change) => !sameValue(readPath(raw, change.path), change.after));
           if ((activeOther || staleToken) && changesContent) throw new EditConflict('Someone else is editing these notes. Your draft is preserved.');
@@ -474,17 +569,27 @@ export class GameSync {
       });
       if (committed && this.remote && nextSyncMetadata(committed).revision > nextSyncMetadata(this.remote).revision) this.remote = committed;
       this.queue = await changeQueue(this.gameId, (queue) => queue.sending?.id === batch.id
-        ? { ...queue, sending: undefined, error: undefined, retryable: undefined, lastSavedAt: Date.now(), cachedGame: committed } : queue);
+        ? { ...queue, sending: undefined, error: queue.conflict ? queue.error : undefined, retryable: undefined, lastSavedAt: Date.now(), cachedGame: committed } : queue);
       this.retryCount = 0;
     } catch (error) {
       if (edit) {
         const batch = edit;
         const code = syncErrorCode(error);
         try {
-          this.queue = await changeQueue(this.gameId, (queue) => queue.sending?.id !== batch.id ? queue : error instanceof EditConflict
-            ? { ...queue, sending: undefined, conflict: batch, error: error.message, retryable: false }
-            : { ...queue, retryable: TRANSIENT.has(code), lastFailure: { code, at: Date.now() },
-              error: code === 'invalid-argument' ? INVALID_WRITE_MESSAGE : 'Could not sync. Your draft is preserved on this device. Retry after checking your connection.' });
+          this.queue = await changeQueue(this.gameId, (queue) => {
+            if (queue.sending?.id !== batch.id) return queue;
+            const retryable = TRANSIENT.has(code);
+            const lastFailure = error instanceof EditConflict ? queue.lastFailure : { code, at: Date.now() };
+            if (queue.conflict) {
+              // A failed roll must never replace the draft being reviewed.
+              if (retryable) return { ...queue, retryable, lastFailure };
+              return { ...queue, sending: undefined, retryable: false, lastFailure,
+                pending: [{ ...batch, waitForReview: true }, ...queue.pending] };
+            }
+            if (error instanceof EditConflict) return { ...queue, sending: undefined, conflict: batch, error: error.message, retryable: false };
+            return { ...queue, retryable, lastFailure,
+              error: code === 'invalid-argument' ? INVALID_WRITE_MESSAGE : 'Could not sync. Your draft is preserved on this device. Retry after checking your connection.' };
+          });
         } catch {
           // The immutable batch remains durable even if local cleanup fails.
           // Its receipt makes the next attempt safe after a server commit.
@@ -526,6 +631,7 @@ export class GameSync {
       if (!conflict) return queue;
       if (!sameValue(conflict, reviewedDraft)) throw new Error('Your draft changed. Review the latest version before choosing.');
       const rebased = { ...conflict, id: generateId(), generation: gameGeneration(remote), leaseToken: undefined,
+        ...(conflict.order ? { orderBefore: characterIds(remote) } : {}),
         changes: conflict.changes.map((change) => ({ ...change, before: readPath(remote, change.path) })) };
       return { ...queue, conflict: undefined, error: undefined, retryable: undefined, pending: keepMine ? [rebased, ...pending] : pending };
     });
@@ -570,6 +676,17 @@ export class GameSync {
       return { ...raw, ...patch };
     });
     if (!this.remote || nextSyncMetadata(committed).revision > nextSyncMetadata(this.remote).revision) this.remote = committed;
+    // Burn Brightly commits outside the draft queue. Persist its acknowledged
+    // XP and roll together before reporting success, even on an idempotent retry.
+    try {
+      this.queue = await changeQueue(this.gameId, (queue) =>
+        queue.cachedGame && nextSyncMetadata(queue.cachedGame).revision >= nextSyncMetadata(committed).revision
+          ? queue : { ...queue, cachedGame: committed });
+      this.notifyTabs();
+    } catch {
+      // The server already charged XP. Keep the paid result visible.
+      this.publish({ storageError: 'XP was spent, but the offline copy could not be updated. Keep this page open and retry.' });
+    }
     this.publish();
   };
 
@@ -599,7 +716,7 @@ export class GameSync {
       const raw = snapshot.data();
       observed(raw);
       const lock = isPlainObject(raw.notesLocks) ? raw.notesLocks[key] : undefined;
-      if (isPlainObject(lock) && lock.clientId !== NOTES_CLIENT_ID && Date.now() - Number(lock.at) < NOTES_STALE_MS) return;
+      if (isPlainObject(lock) && lock.clientId !== NOTES_CLIENT_ID && this.lockActive(key, lock)) return;
       tx.update(ref, { [`notesLocks.${key}`]: { clientId: NOTES_CLIENT_ID, token, at: Date.now() }, sync: nextSyncMetadata(raw) });
       claimed = true;
     });

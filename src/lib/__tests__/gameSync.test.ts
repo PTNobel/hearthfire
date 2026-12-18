@@ -114,6 +114,40 @@ describe('roll synchronization', () => {
     expect(firestoreStore.get('games/' + id)?.characters).toEqual([{ ...character, name: 'Theirs', data: { statHp: '8' } }]);
   });
 
+  it('sends rolls during review and preserves the original conflict through a network failure', async () => {
+    const store = await client();
+    await store.enqueue(base, diffValues('Game', 'Mine', ['name']), 'Name');
+    firestoreStore.set('games/' + id, { ...base, name: 'Theirs' });
+    await send(store);
+    const { conflict, error } = store.getSnapshot().queue;
+    expect(conflict).toBeDefined();
+    await store.enqueue(base, diffValues('Original', 'Later', ['notes', 'gm']), 'Notes', { notesKey: 'gm' });
+    vi.mocked(runTransaction).mockRejectedValueOnce({ code: 'unavailable' });
+    await store.enqueue(base, rollChange, 'Dice roll');
+    await waitFor(() => expect(store.getSnapshot().queue.retryable).toBe(true));
+    await waitFor(() => expect(store.getSnapshot().queue.sending).toBeUndefined(), { timeout: 3500 });
+    expect(firestoreStore.get('games/' + id)).toMatchObject({ name: 'Theirs', diceRolls: [roll], notes: base.notes });
+    expect(store.getSnapshot().queue).toMatchObject({ conflict, error });
+    await store.resolveConflict(false);
+    await store.send();
+    expect(firestoreStore.get('games/' + id)?.notes).toEqual({ gm: 'Later' });
+  });
+
+  it('retains both drafts if a roll also conflicts while another edit is under review', async () => {
+    const store = await client();
+    await store.enqueue(base, diffValues('Game', 'Mine', ['name']), 'Name');
+    await store.enqueue(base, rollChange, 'Dice roll');
+    firestoreStore.set('games/' + id, { ...base, name: 'Theirs', diceRolls: [{ ...roll, total: 9 }] });
+    await send(store);
+    const first = store.getSnapshot().queue.conflict;
+    await store.send();
+    expect(store.getSnapshot().queue.conflict).toEqual(first);
+    expect(store.getSnapshot().queue.pending[0].changes).toEqual(rollChange);
+    await store.resolveConflict(false);
+    await store.send();
+    expect(store.getSnapshot().queue.conflict?.changes).toEqual(rollChange);
+  });
+
   it('keeps a roll and its mode change when resolving an unrelated conflict', async () => {
     const store = await client();
     await store.enqueue(base, diffValues('Game', 'Mine', ['name']), 'Name');
@@ -256,14 +290,46 @@ describe('durable synchronization', () => {
     await send(a); await send(b);
     expect(firestoreStore.get('games/' + id)).toMatchObject({ name: 'New name', notes: { gm: 'New notes' } });
   });
+  it('shows the shared game when a stale restore is rejected', async () => {
+    const store = await client();
+    await store.enqueue(base, [], 'Restore', { restore: { ...base, name: 'Backup' } });
+    firestoreStore.set('games/' + id, { ...base, name: 'Shared', sync: { revision: 1 } });
+    await send(store);
+    expect(store.getSnapshot().queue.conflict?.restore?.name).toBe('Backup');
+    expect(store.getSnapshot().game?.name).toBe('Shared');
+  });
+
+  it('keeps a paid roll and XP together on an offline restart with an older disk snapshot', async () => {
+    const game = { ...base, characters: [{ id: 'c', name: 'C', playbook: 'heavy', level: 1, data: { statXp: '8' } }], diceRolls: [roll] };
+    firestoreStore.set('games/' + id, game);
+    const store = await client();
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    await store.burnRoll('c', roll.id, 7, null);
+    store.stop();
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    const restarted = await client();
+    firestoreStore.emitCached('games/' + id, game);
+    expect(restarted.getSnapshot().game).toMatchObject({
+      characters: [{ data: { statXp: '6' } }], diceRolls: [{ total: 8, burned: true }],
+    });
+  });
+
   it('does not replay an acknowledged delta after a crash before local cleanup', async () => {
     firestoreStore.set('games/' + id, { ...base, characters: [{ id: 'a', name: 'A', playbook: 'heavy', level: 1, data: { statHp: '5' } }] });
     const store = await client();
     await store.enqueue(store.getSnapshot().raw!, [], 'HP', { deltas: { characterId: 'a', values: { statHp: -1 } } });
     const queued = (await changeQueue(id)).pending[0];
     await send(store);
-    await changeQueue(id, (queue) => ({ ...queue, sending: queued }));
-    await send(store);
+    store.stop();
+    // The adjustment committed, then another player's edit replaced lastWrite
+    // before the crashed browser could remove its frozen batch.
+    const latest = firestoreStore.get('games/' + id)!;
+    firestoreStore.set('games/' + id, { ...latest, sync: { revision: 2, lastWrite: 'other' } });
+    await changeQueue(id, (queue) => ({ ...queue, sending: { ...queued, deltaRevision: 0 } }));
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    const restarted = await client();
+    expect(restarted.getSnapshot().game?.characters[0].data?.statHp).toBe('4');
+    await send(restarted);
     expect((firestoreStore.get('games/' + id)?.characters as { data: { statHp: string } }[])[0].data.statHp).toBe('4');
   });
   it('keeps newer typing durable while an earlier transaction is in flight', async () => {

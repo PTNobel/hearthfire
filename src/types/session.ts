@@ -120,9 +120,9 @@ export interface LoggedRoll {
 }
 
 // Who is currently typing in a shared notes editor. `clientId` identifies a browser tab (there's no
-// auth); `at` is the holder's clock at the last heartbeat, used only to spot an abandoned lock when
-// another tab tries to claim it. Cleared to null on release.
+// auth). A change in token or heartbeat restarts each observer's local timer.
 export interface NotesLock {
+  token?: string;
   clientId: string;
   at: number;
 }
