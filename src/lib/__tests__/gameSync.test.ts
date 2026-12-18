@@ -401,6 +401,23 @@ describe('durable synchronization', () => {
     expect((await changeQueue(id)).conflict?.changes[0].after).toBe('Mine');
     expect(firestoreStore.get('games/' + id)?.notes).toEqual({ gm: 'Newer' });
   });
+  it('does not roll back an open editor when another tab acknowledges before the live listener catches up', async () => {
+    const store = await client();
+    await store.enqueue(base, diffValues('Game', 'Edited', ['name']), 'Name');
+    const seen: string[] = [];
+    stops.push(store.subscribe(() => { seen.push(store.getSnapshot().game!.name); }));
+    await changeQueue(id, (queue) => ({ ...queue, pending: [],
+      cachedGame: { ...base, name: 'Edited', sync: { revision: 2 } } }));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'hearthfire:drafts-changed' }));
+    await waitFor(() => expect(store.getSnapshot().queue.pending).toHaveLength(0));
+    firestoreStore.set('games/' + id, { ...base, name: 'Older', sync: { revision: 1 } });
+    expect(store.getRemote()?.name).toBe('Edited');
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((name) => name === 'Edited')).toBe(true);
+    firestoreStore.set('games/' + id, { ...base, name: 'Latest', sync: { revision: 3 } });
+    expect(store.getSnapshot().game?.name).toBe('Latest');
+  });
+
   it('recovers the committed baseline when Firestore’s disk cache is older than the acknowledgment', async () => {
     const store = await client();
     await store.enqueue(base, diffValues('Original', 'Confirmed', ['notes', 'gm']), 'Notes');

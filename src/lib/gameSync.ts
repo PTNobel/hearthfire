@@ -288,10 +288,12 @@ export class GameSync {
 
   private confirmedBase = (): RawGame | null => {
     const cached = this.queue.cachedGame;
-    // A transaction can commit before the listener's cache reaches disk. Keep
-    // the acknowledged baseline with queue cleanup so an offline restart cannot
-    // show an older game after removing its acknowledged draft.
-    if (this.remoteFromCache && cached && (!this.remote || nextSyncMetadata(cached).revision > nextSyncMetadata(this.remote).revision)) return cached;
+    // Another tab can acknowledge a draft in IndexedDB before this tab's
+    // live listener receives that revision. Removing the draft must not roll
+    // back the UI or remount an open editor against an older version.
+    if (cached && (this.remote
+      ? nextSyncMetadata(cached).revision > nextSyncMetadata(this.remote).revision
+      : this.remoteFromCache)) return cached;
     return this.remote;
   };
 
