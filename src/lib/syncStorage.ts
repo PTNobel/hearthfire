@@ -11,6 +11,8 @@ export interface DraftEdit {
   order?: string[];
   orderBefore?: string[];
   deltaRevision?: number;
+  // Alternative outcome if a pending Burn Brightly was already committed.
+  paidMode?: { id: string; total: number; band: string | null };
   waitForReview?: boolean;
   rejected?: boolean;
   restore?: Record<string, unknown>;

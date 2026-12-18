@@ -41,6 +41,47 @@ describe('roll synchronization', () => {
     diceRolls: [roll],
   };
 
+  it('never retries a failed import on reconnect', async () => {
+    const store = await client();
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    vi.mocked(runTransaction).mockRejectedValueOnce({ code: 'unavailable' });
+    const backup = { ...base, name: 'Backup' };
+    await expect(store.restoreGame(base, backup)).rejects.toMatchObject({ code: 'unavailable' });
+    await store.retry();
+    await store.send();
+    expect(firestoreStore.get('games/' + id)).toEqual(base);
+    expect((await changeQueue(id)).pending).toHaveLength(0);
+    await store.restoreGame(base, backup);
+    expect(firestoreStore.get('games/' + id)).toMatchObject({ name: 'Backup', notesLocks: {} });
+    await expect(store.restoreGame(base, base)).rejects.toThrow(/changed/);
+  });
+
+  it('keeps a newer payment in the cache when a delayed receipt is processed', async () => {
+    firestoreStore.set('games/' + id, payable);
+    const store = await client();
+    await store.enqueue(payable, diffValues('Game', 'Rename', ['name']), 'Name');
+    const implementation = vi.mocked(runTransaction).getMockImplementation()!;
+    vi.mocked(runTransaction).mockImplementationOnce(async (...args) => {
+      const result = await implementation(...args);
+      const other = new GameSync(id);
+      await other.burnRoll('c', roll.id, 7, null);
+      return result;
+    });
+    await send(store);
+    expect((await changeQueue(id)).cachedGame).toMatchObject({
+      name: 'Rename', characters: [{ data: { statXp: '10' } }], diceRolls: [{ burned: true, total: 8 }],
+    });
+  });
+
+  it('sends persisted rolls from a cold Home load without opening the game', async () => {
+    const previous = await client();
+    await previous.enqueue(base, rollChange, 'Dice roll');
+    previous.stop();
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    stops.push(continueGameSync(id));
+    await waitFor(() => expect(firestoreStore.get('games/' + id)?.diceRolls).toEqual([roll]), { timeout: 3000 });
+  });
+
   it('cannot undo a paid modifier through a stale roll edit or by rebasing it', async () => {
     firestoreStore.set('games/' + id, payable);
     const store = await client();

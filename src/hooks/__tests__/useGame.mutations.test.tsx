@@ -57,6 +57,84 @@ const syncWrite = async (accepted: Promise<void>) => {
 const renderGame = () => renderHook(() => useGame('g1'));
 
 describe('useGame mutations', () => {
+  it('commits an Arcana mark and its bonuses once across stale clients', async () => {
+    const entry = { id: 'redwood-effigy', marksValue: 0, mysteryMovesChecked: {}, consequencesMarked: {} };
+    const before = { arcanaMajor: [entry] };
+    const after = { arcanaMajor: [{ ...entry, consequencesMarked: { 'effigy-c2': true } }] };
+    firestoreStore.set(GAME_PATH, { name: '', createdAt: 0, characters: [char('a', {
+      data: { ...before, statHp: '8', statArmor: '0' },
+    })] });
+    const { result } = renderGame();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const stale = result.current.updateCharacterData;
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        await syncWrite(stale('a', after, before, { statHp: 4, statArmor: 1 }));
+      });
+      expect(firestoreStore.get(GAME_PATH)?.characters).toMatchObject([{ data: { ...after, statHp: '12', statArmor: '1' } }]);
+      expect((await changeQueue('g1')).pending).toHaveLength(0);
+    }
+    act(() => firestoreStore.set(GAME_PATH, { ...firestoreStore.get(GAME_PATH), characters: [
+      char('a', { data: { arcanaMajor: [], statHp: '8', statArmor: '0' } }),
+    ] }));
+    await act(async () => {
+      await stale('a', after, before, { statHp: 4, statArmor: 1 });
+      const store = getGameSync('g1');
+      await store.send();
+      expect(store.getSnapshot().queue.conflict).toBeDefined();
+      await store.resolveConflict(false);
+      await store.send();
+    });
+    expect(firestoreStore.get(GAME_PATH)?.characters).toMatchObject([{ data: { statHp: '8', statArmor: '0' } }]);
+  });
+
+  it('retains the paid result and band when a stale client changes advantage', async () => {
+    const original = roll('r', { dice: [4, 4], mod: 0, total: 8 });
+    firestoreStore.set(GAME_PATH, { name: '', createdAt: 0, characters: [char('a', { data: { statXp: '12' } })], diceRolls: [original] });
+    const { result } = renderGame();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const stale = result.current.logRoll;
+    await act(async () => { await getGameSync('g1').burnRoll('a', 'r', 8, '7-9'); });
+    await act(async () => {
+      await syncWrite(stale({ ...original, mode: 'adv', dice: [4, 4, 5], dropped: 0, total: 9 }, '10+'));
+    });
+    expect(firestoreStore.get(GAME_PATH)).toMatchObject({
+      diceRolls: [{ mode: 'adv', burned: true, mod: 1, total: 10, band: '10+' }],
+      characters: [{ data: { statXp: '10' } }],
+    });
+  });
+
+  it('accepts first edits to default provision, loyalty and supplies counters', async () => {
+    firestoreStore.set(GAME_PATH, { name: '', createdAt: 0, characters: [char('a')] });
+    const { result } = renderGame();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const patch = { inventoryUndefined: 1, inventorySmallUndefined: 1,
+      playbookFeatures: { crewLoyalty: 1, animalLoyalty: 1, crewSuppliesUses: [1, 0, 0, 0, 0, 0] } };
+    await act(async () => {
+      await syncWrite(result.current.updateCharacterData('a', patch, {
+        inventoryUndefined: 0, inventorySmallUndefined: 0,
+        playbookFeatures: { crewLoyalty: 0, animalLoyalty: 0, crewSuppliesUses: [0, 0, 0, 0, 0, 0] },
+      }));
+    });
+    expect(firestoreStore.get(GAME_PATH)?.characters).toMatchObject([{ data: patch }]);
+  });
+
+  it('does not add an orphan follower after another client removed the tab', async () => {
+    const initial = { name: '', createdAt: 0, characters: [char('a', { data: { inserts: ['Followers'] } })] };
+    firestoreStore.set(GAME_PATH, initial);
+    const { result } = renderGame();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const stale = result.current.updateCharacterData;
+    const removed = { ...initial, characters: [char('a', { data: { inserts: [] } })] };
+    act(() => firestoreStore.set(GAME_PATH, removed));
+    await act(async () => {
+      await stale('a', { playbookFeatures: { followers: [{ id: 'f1', name: 'New' }] } });
+      await getGameSync('g1').send();
+    });
+    expect((await changeQueue('g1')).conflict).toBeDefined();
+    expect(firestoreStore.get(GAME_PATH)).toEqual(removed);
+  });
+
   it('checks character removal against the sheet shown when confirmation opened', async () => {
     const initial = { name: 'Test', createdAt: 0, characters: [char('a')] };
     firestoreStore.set(GAME_PATH, initial);

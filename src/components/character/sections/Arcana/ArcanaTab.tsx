@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
 import { useOptimisticField } from '@/hooks/useOptimisticField';
-import type { ArcanaMajorEntry, ArcanaMinorEntry, PlaybookSectionProps } from '@/types';
+import type { ArcanaMajorEntry, ArcanaMinorEntry, CharacterData } from '@/types';
+import type { ConsequenceActionResult, StatDeltas } from '@/lib/consequenceActions';
 import { Spinner } from '@/components/ui';
 import { ArcanaSubTabs, type ArcanaSubTab } from './ArcanaSubTabs';
 import styles from './ArcanaTab.module.css';
@@ -30,13 +31,12 @@ const MajorArcanaPanel = lazy(() =>
   import('./MajorArcanaPanel').then((m) => ({ default: m.MajorArcanaPanel })),
 );
 
-interface ArcanaTabProps extends PlaybookSectionProps {
-  // Transactional Armor/HP adjuster: a consequence's armor/maxHp action applies its delta against the
-  // freshly-read doc, so rapid toggles or a stale snapshot can't strand the stat on the wrong value.
-  adjustCharacterStats: (deltas: Partial<Record<'statArmor' | 'statHp', number>>) => Promise<void>;
+interface ArcanaTabProps {
+  data: CharacterData | undefined;
+  onSave: (patch: Partial<CharacterData>, base?: Partial<CharacterData>, deltas?: StatDeltas) => Promise<void>;
 }
 
-export const ArcanaTab = ({ data, onSave, adjustCharacterStats }: ArcanaTabProps) => {
+export const ArcanaTab = ({ data, onSave }: ArcanaTabProps) => {
   const [subTab, setSubTab] = useState<ArcanaSubTab>(readSubTabFromHash);
 
   const handleSelectSubTab = useCallback((next: ArcanaSubTab) => {
@@ -63,9 +63,11 @@ export const ArcanaTab = ({ data, onSave, adjustCharacterStats }: ArcanaTabProps
     (next, removedId): Promise<void> => onSave({ arcanaMinor: next, ...(removedId ? { removedArcanaMinorIds: [removedId] } : {}) }, { arcanaMinor: minorBase.current }),
     'Failed to save.', undefined, minorBase,
   );
-  const { value: arcanaMajor, ref: arcanaMajorRef, save: saveMajor } = useOptimisticField<ArcanaMajorEntry[], [removedId?: string]>(
+  const { value: arcanaMajor, ref: arcanaMajorRef, save: saveMajor } = useOptimisticField<ArcanaMajorEntry[], [removedId?: string, effects?: ConsequenceActionResult]>(
     data?.arcanaMajor ?? [],
-    (next, removedId): Promise<void> => onSave({ arcanaMajor: next, ...(removedId ? { removedArcanaMajorIds: [removedId] } : {}) }, { arcanaMajor: majorBase.current }),
+    (next, removedId, effects) => onSave({
+      arcanaMajor: next, ...effects?.dataPatch, ...(removedId ? { removedArcanaMajorIds: [removedId] } : {}),
+    }, { arcanaMajor: majorBase.current }, effects?.statDeltas),
     'Failed to save.', undefined, majorBase,
   );
   return (
@@ -91,8 +93,6 @@ export const ArcanaTab = ({ data, onSave, adjustCharacterStats }: ArcanaTabProps
             arcanaMajor={arcanaMajor}
             arcanaMajorRef={arcanaMajorRef}
             saveMajor={saveMajor}
-            saveCharacterData={onSave}
-            adjustCharacterStats={adjustCharacterStats}
           />
         )}
       </Suspense>

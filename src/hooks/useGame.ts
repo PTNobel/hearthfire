@@ -3,6 +3,7 @@ import { getGameSync } from '@/lib/gameSync';
 import { diffValues, readPath, sameValue, type PathPart } from '@/lib/syncChanges';
 import { mergeById, STEADING_ID_ARRAY_FIELDS, stripUndefined } from '@/lib/gameMutations';
 import { isPlainObject } from '@/lib/typeGuards';
+import type { StatDeltas } from '@/lib/consequenceActions';
 import type { DraftEdit } from '@/lib/syncStorage';
 import type { Character, CharacterData, ContentLists, FollowerData, GameSession, LoggedRoll, SteadingData, SteadingNPC, SteadingNpcForm } from '@/types';
 
@@ -16,7 +17,7 @@ export interface UseGameResult {
   // reports server acknowledgment, failures, and conflicts.
   updateGameName: (name: string) => Promise<void>;
   updateCharacterName: (characterId: string, name: string) => Promise<void>;
-  updateCharacterData: (characterId: string, data: Partial<CharacterData>, base?: Partial<CharacterData>) => Promise<void>;
+  updateCharacterData: (characterId: string, data: Partial<CharacterData>, base?: Partial<CharacterData>, deltas?: StatDeltas) => Promise<void>;
   adjustCharacterStats: (characterId: string, deltas: Partial<Record<'statArmor' | 'statHp', number>>) => Promise<void>;
   updateContent: (field: keyof ContentLists, value: string) => Promise<void>;
   updateField: (field: keyof Pick<GameSession, 'threats' | 'iWonder'>, value: string) => Promise<void>;
@@ -28,7 +29,7 @@ export interface UseGameResult {
   addCharacter: (character: Character) => Promise<void>;
   removeCharacter: (characterId: string, original?: Character) => Promise<void>;
   reorderCharacters: (characters: Character[], original?: Character[]) => Promise<void>;
-  logRoll: (roll: LoggedRoll) => Promise<void>;
+  logRoll: (roll: LoggedRoll, paidBand?: string | null) => Promise<void>;
   updateNotes: (key: string, html: string) => Promise<void>;
   claimNotesLock: (key: string) => Promise<boolean>;
   refreshNotesLock: (key: string) => Promise<void>;
@@ -66,9 +67,20 @@ export const useGame = (gameId: string): UseGameResult => {
       // Both NPC editors display missing optional fields as empty values.
       const emptyNpcField = root === 'steading' && (section === 'residents' || section === 'neighbors')
         && stored === undefined && (change.before === '' || sameValue(change.before, []));
-      return emptyNpcField || sameValue(change.before, readPath(game, change.path))
+      const field = change.path[3];
+      const feature = change.path[4];
+      const defaultCount = root === 'characters' && stored === undefined && (
+        ((field === 'inventoryUndefined' || field === 'inventorySmallUndefined') && change.before === 0)
+        || (field === 'playbookFeatures' && (
+          ((feature === 'crewLoyalty' || feature === 'animalLoyalty') && change.before === 0)
+          || (feature === 'crewSuppliesUses' && sameValue(change.before, [0, 0, 0, 0, 0, 0]))
+        ))
+      );
+      return emptyNpcField || defaultCount || sameValue(change.before, readPath(game, change.path))
         ? { ...change, before: stored } : change;
     }).filter((change) => !sameValue(change.before, change.after));
+    // A second click on an already-applied consequence has no stat effect.
+    if (extra.deltas && path.length && !changes.length) return;
     await store.enqueue(raw, changes, label, extra);
   }, [store, raw, game]);
 
@@ -90,7 +102,7 @@ export const useGame = (gameId: string): UseGameResult => {
   const updateCharacterName = useCallback((id: string, name: string) =>
     edit(['characters', { id }, 'name'], game?.characters.find((c) => c.id === id)?.name, name, 'Character name'), [game, edit]);
 
-  const updateCharacterData = useCallback((id: string, patch: Partial<CharacterData>, original?: Partial<CharacterData>) => {
+  const updateCharacterData = useCallback((id: string, patch: Partial<CharacterData>, original?: Partial<CharacterData>, deltas?: StatDeltas) => {
     const character = game?.characters.find((c) => c.id === id);
     if (!character) return Promise.reject(new Error('This character no longer exists.'));
     const base = { ...character.data, ...original };
@@ -109,7 +121,8 @@ export const useGame = (gameId: string): UseGameResult => {
     delete next.deleteFeatureKeys;
     delete next.removedArcanaMinorIds;
     delete next.removedArcanaMajorIds;
-    return edit(['characters', { id }, 'data'], stripUndefined(base), stripUndefined(next), (character.name || 'Character') + ' changes');
+    const effects = deltas?.statArmor || deltas?.statHp ? { deltas: { characterId: id, values: { ...deltas } } } : {};
+    return edit(['characters', { id }, 'data'], stripUndefined(base), stripUndefined(next), (character.name || 'Character') + ' changes', effects);
   }, [game, edit]);
 
   const adjustCharacterStats = useCallback((characterId: string, values: Partial<Record<'statArmor' | 'statHp', number>>) =>
@@ -196,9 +209,11 @@ export const useGame = (gameId: string): UseGameResult => {
     return edit(['steading', section, { id: npcId }], before, after, 'NPC details');
   }, [game, edit]);
 
-  const logRoll = useCallback((roll: LoggedRoll) => {
+  const logRoll = useCallback((roll: LoggedRoll, paidBand?: string | null) => {
     const existing = game?.diceRolls?.find((r) => r.id === roll.id);
-    return edit(['diceRolls', { id: roll.id }], existing, stripUndefined(roll), 'Dice roll');
+    const paidMode = existing && !existing.burned && !roll.burned && paidBand !== undefined
+      ? { id: roll.id, total: roll.total + 1, band: paidBand } : undefined;
+    return edit(['diceRolls', { id: roll.id }], existing, stripUndefined(roll), 'Dice roll', { paidMode });
   }, [game, edit]);
 
   const notes = useCallback((key: string, html: string, releaseLock = false) => {
@@ -211,17 +226,9 @@ export const useGame = (gameId: string): UseGameResult => {
   const updateNotes = useCallback((key: string, html: string) => notes(key, html), [notes]);
   const releaseNotesLock = useCallback((key: string, html: string) => notes(key, html, true), [notes]);
   const replaceGameData = useCallback(async (restored: Record<string, unknown>) => {
-    if (!navigator.onLine) throw new Error('Reconnect before restoring a game.');
-    const queue = store.getSnapshot().queue;
-    if (queue.pending.length || queue.sending || queue.conflict) throw new Error('Resolve and sync pending changes before restoring.');
-    await edit([], undefined, undefined, 'Restore backup', { restore: stripUndefined(restored) });
-    do {
-      await store.send();
-      const state = store.getSnapshot();
-      if (state.queue.error || state.storageError) throw new Error(state.queue.error || state.storageError!);
-      if (!navigator.onLine) throw new Error('Reconnect to finish restoring. The restore is saved on this device.');
-    } while (store.getSnapshot().queue.pending.length || store.getSnapshot().queue.sending);
-  }, [edit, store]);
+    if (!raw) throw new Error('Load the game before restoring.');
+    await store.restoreGame(raw, stripUndefined(restored));
+  }, [raw, store]);
 
   return { game, loading, error, updateGameName, updateCharacterName, updateCharacterData, adjustCharacterStats,
     updateContent, updateField, updateSteading, setCrewNpcLink, createCrewNpc, createFollowerNpc, updateCrewNpc, addCharacter, removeCharacter, reorderCharacters, logRoll,

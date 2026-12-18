@@ -2,8 +2,8 @@ import { useState, useCallback, useMemo, memo, type MutableRefObject } from 'rea
 import { useUndoToast } from '@/hooks/useUndoToast';
 import { Button, Text } from '@/components/ui';
 import { MAJOR_ARCANA } from '@/lib/arcana/major';
-import { applyConsequenceActions, hasConsequenceActions } from '@/lib/consequenceActions';
-import type { MajorArcanum, ArcanaMajorEntry, Creature, CharacterData } from '@/types';
+import { applyConsequenceActions, hasConsequenceActions, type ConsequenceActionResult } from '@/lib/consequenceActions';
+import type { MajorArcanum, ArcanaMajorEntry, Creature } from '@/types';
 import { MajorArcanaCard } from './MajorArcanaCard';
 import { AddArcanaModal } from './AddArcanaModal';
 import styles from './ArcanaPanel.module.css';
@@ -56,15 +56,10 @@ const MajorArcanaCardRow = memo(({ entry, arcanum, onMarksChange, onMysteryMoveT
 interface MajorArcanaPanelProps {
   arcanaMajor: ArcanaMajorEntry[];
   arcanaMajorRef: MutableRefObject<ArcanaMajorEntry[]>;
-  saveMajor: (next: ArcanaMajorEntry[], removedId?: string) => void;
-  // Writer for the absolute field patch a consequence action produces (debility flags). Armor/HP go
-  // through adjustCharacterStats instead, since those are additive.
-  saveCharacterData: (patch: Partial<CharacterData>, base?: Partial<CharacterData>) => Promise<void>;
-  // Transactional Armor/HP adjuster: applies a consequence's signed delta against the freshly-read doc.
-  adjustCharacterStats: (deltas: Partial<Record<'statArmor' | 'statHp', number>>) => Promise<void>;
+  saveMajor: (next: ArcanaMajorEntry[], removedId?: string, effects?: ConsequenceActionResult) => void;
 }
 
-export const MajorArcanaPanel = ({ arcanaMajor, arcanaMajorRef, saveMajor, saveCharacterData, adjustCharacterStats }: MajorArcanaPanelProps) => {
+export const MajorArcanaPanel = ({ arcanaMajor, arcanaMajorRef, saveMajor }: MajorArcanaPanelProps) => {
   const [majorModalOpen, setMajorModalOpen] = useState(false);
 
   const existingMajorIds = useMemo(() => arcanaMajor.map((a) => a.id), [arcanaMajor]);
@@ -149,17 +144,9 @@ export const MajorArcanaPanel = ({ arcanaMajor, arcanaMajorRef, saveMajor, saveC
           ([key, checked]) => key.startsWith('task-') && checked,
         ).length;
         return { ...withMarks(a, marksValue), consequencesMarked };
-      }));
-      // Persist the character-side effects. Failures already surface a toast via reportSave, so swallow
-      // the rejection here to avoid an unhandled promise — the box stays as the player left it.
-      if (actionChange && Object.keys(actionChange.dataPatch).length > 0) {
-        saveCharacterData(actionChange.dataPatch).catch(() => {});
-      }
-      if (actionChange && (actionChange.statDeltas.statArmor || actionChange.statDeltas.statHp)) {
-        adjustCharacterStats(actionChange.statDeltas).catch(() => {});
-      }
+      }), undefined, actionChange);
     },
-    [saveMajor, arcanaMajorRef, saveCharacterData, adjustCharacterStats],
+    [saveMajor, arcanaMajorRef],
   );
 
   const handleConsequenceTableChoice = useCallback(

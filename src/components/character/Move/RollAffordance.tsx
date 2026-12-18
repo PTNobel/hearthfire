@@ -15,6 +15,7 @@ export interface RollReport {
   // roll rather than making a new one, so the log entry is updated in place instead of duplicated.
   rollId: string;
   modeChange?: boolean;
+  paidBand?: string | null;
   stat: RollStat;
   // The non-stat resource this rolled against, when there was one — the log has no other way to say
   // what the modifier stood for.
@@ -121,6 +122,7 @@ export const RollAffordance = ({
         rollId: id,
         ...(modeChange ? { modeChange: true } : {}),
         ...(modeChange?.burned ? { burned: true } : {}),
+        ...(modeChange && !modeChange.burned ? { paidBand: bandFor(next.total + 1, bands)?.label ?? null } : {}),
         stat,
         resource,
         dice: next.dice,

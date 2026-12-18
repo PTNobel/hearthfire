@@ -63,6 +63,7 @@ const RangerAnimalCompanion = lazy(() => import('@/components/character/playbook
 const SeekerCollection = lazy(() => import('@/components/character/playbooks/seeker').then((m) => ({ default: m.SeekerCollection })));
 const WouldBeHeroFearAnger = lazy(() => import('@/components/character/playbooks/would-be-hero').then((m) => ({ default: m.WouldBeHeroFearAnger })));
 import type { Character, CharacterData, GameSession, LoggedRoll, NotesLock, PlaybookType, PlaybookFeatures, SteadingNPC } from '@/types';
+import type { StatDeltas } from '@/lib/consequenceActions';
 import type { RollReport } from '@/components/character/Move/RollAffordance';
 import type { FollowerNpcs } from '@/components/character/playbooks/followers/followerNpcs';
 import { CharacterRollContext } from '@/components/character/Move/CharacterRollContext';
@@ -224,13 +225,12 @@ interface SheetProps {
   prosperity: number;
   nav: GameNav;
   updateCharacterName: (characterId: string, name: string) => Promise<void>;
-  updateCharacterData: (characterId: string, data: Partial<CharacterData>, base?: Partial<CharacterData>) => Promise<void>;
-  adjustCharacterStats: (characterId: string, deltas: Partial<Record<'statArmor' | 'statHp', number>>) => Promise<void>;
+  updateCharacterData: ReturnType<typeof useGame>['updateCharacterData'];
   setCrewNpcLink: ReturnType<typeof useGame>['setCrewNpcLink'];
   createCrewNpc: ReturnType<typeof useGame>['createCrewNpc'];
   createFollowerNpc: ReturnType<typeof useGame>['createFollowerNpc'];
   updateCrewNpc: ReturnType<typeof useGame>['updateCrewNpc'];
-  logRoll: (roll: LoggedRoll) => Promise<void>;
+  logRoll: ReturnType<typeof useGame>['logRoll'];
   notesHtml: string | undefined;
   notesLock: NotesLock | undefined;
   notesActions: NotesActions;
@@ -279,7 +279,7 @@ const getPlaybookTabs = (playbook: PlaybookType, data: CharacterData | undefined
 
 const CharacterSheet = ({
   game, character, playbookOption, id, gameName, prosperity, nav,
-  updateCharacterName, updateCharacterData, adjustCharacterStats, setCrewNpcLink,
+  updateCharacterName, updateCharacterData, setCrewNpcLink,
   createCrewNpc, createFollowerNpc, updateCrewNpc, logRoll, notesHtml, notesLock, notesActions,
 }: SheetProps) => {
   const sectionLayout = useSectionLayout(`hearthfire-layout-${character.playbook}`);
@@ -312,7 +312,7 @@ const CharacterSheet = ({
         ...(report.burned ? { burned: true } : {}),
         createdAt: previous?.createdAt ?? Date.now(),
       };
-      logRoll(roll).catch(() => {});
+      logRoll(roll, report.paidBand).catch(() => {});
     },
     [logRoll, character.id, character.name, game.diceRolls, toast],
   );
@@ -342,13 +342,8 @@ const CharacterSheet = ({
   );
 
   const handleSaveCharacterData = useCallback(
-    (data: Partial<CharacterData>, base?: Partial<CharacterData>) => updateCharacterData(character.id, data, base),
+    (data: Partial<CharacterData>, base?: Partial<CharacterData>, deltas?: StatDeltas) => updateCharacterData(character.id, data, base, deltas),
     [updateCharacterData, character.id]
-  );
-
-  const handleAdjustCharacterStats = useCallback(
-    (deltas: Partial<Record<'statArmor' | 'statHp', number>>) => adjustCharacterStats(character.id, deltas),
-    [adjustCharacterStats, character.id]
   );
 
   const handleSaveCharacterName = useCallback(
@@ -420,9 +415,7 @@ const CharacterSheet = ({
     {
       id: 'arcana',
       label: 'Arcana',
-      // Arcana alone needs the transactional stat-adjuster, for the Armor/HP deltas a marked
-      // consequence applies; every other tab here only takes onSave.
-      content: lazyTab(<ArcanaTab data={characterData} onSave={handleSaveCharacterData} adjustCharacterStats={handleAdjustCharacterStats} />),
+      content: lazyTab(<ArcanaTab data={characterData} onSave={handleSaveCharacterData} />),
     },
     ...playbookTabs.map(({ id: tabId, label, render }) => ({
       id: tabId,
@@ -435,7 +428,7 @@ const CharacterSheet = ({
         : undefined,
       content: render(characterData, handleSaveCharacterData, prosperity, crewNpcActions),
     })),
-  ], [character.id, characterData, playbook, level, playbookOption, handleSaveCharacterData, handleAdjustCharacterStats, insertInstinctNote, playbookTabs, showInvocationsBadge, prosperity, crewNpcActions]);
+  ], [character.id, characterData, playbook, level, playbookOption, handleSaveCharacterData, insertInstinctNote, playbookTabs, showInvocationsBadge, prosperity, crewNpcActions]);
 
   const {
     addTabOpen,
@@ -551,18 +544,17 @@ const CharacterSheet = ({
   );
 };
 
-const CharacterPlaybookContent = ({ g, id, playbook, updateCharacterName, updateCharacterData, adjustCharacterStats, setCrewNpcLink, createCrewNpc, createFollowerNpc, updateCrewNpc, logRoll, notesActions }: {
+const CharacterPlaybookContent = ({ g, id, playbook, updateCharacterName, updateCharacterData, setCrewNpcLink, createCrewNpc, createFollowerNpc, updateCrewNpc, logRoll, notesActions }: {
   g: GameSession;
   id: string;
   playbook: PlaybookType;
   updateCharacterName: (characterId: string, name: string) => Promise<void>;
-  updateCharacterData: (characterId: string, data: Partial<CharacterData>, base?: Partial<CharacterData>) => Promise<void>;
-  adjustCharacterStats: (characterId: string, deltas: Partial<Record<'statArmor' | 'statHp', number>>) => Promise<void>;
+  updateCharacterData: ReturnType<typeof useGame>['updateCharacterData'];
   setCrewNpcLink: ReturnType<typeof useGame>['setCrewNpcLink'];
   createCrewNpc: ReturnType<typeof useGame>['createCrewNpc'];
   createFollowerNpc: ReturnType<typeof useGame>['createFollowerNpc'];
   updateCrewNpc: ReturnType<typeof useGame>['updateCrewNpc'];
-  logRoll: (roll: LoggedRoll) => Promise<void>;
+  logRoll: ReturnType<typeof useGame>['logRoll'];
   notesActions: NotesActions;
 }) => {
   const prosperity = g.steading?.prosperity ?? 0;
@@ -610,7 +602,6 @@ const CharacterPlaybookContent = ({ g, id, playbook, updateCharacterName, update
       nav={nav}
       updateCharacterName={updateCharacterName}
       updateCharacterData={updateCharacterData}
-      adjustCharacterStats={adjustCharacterStats}
       setCrewNpcLink={setCrewNpcLink}
       createCrewNpc={createCrewNpc}
       createFollowerNpc={createFollowerNpc}
@@ -626,7 +617,7 @@ const CharacterPlaybookContent = ({ g, id, playbook, updateCharacterName, update
 export const CharacterPlaybook = () => {
   const { playbook = '' } = useParams<{ playbook: string }>();
   const id = requireSessionGameId();
-  const { game, loading, error, updateCharacterName, updateCharacterData, adjustCharacterStats, setCrewNpcLink, createCrewNpc, createFollowerNpc, updateCrewNpc, logRoll, updateNotes, claimNotesLock, refreshNotesLock, releaseNotesLock } = useGame(id);
+  const { game, loading, error, updateCharacterName, updateCharacterData, setCrewNpcLink, createCrewNpc, createFollowerNpc, updateCrewNpc, logRoll, updateNotes, claimNotesLock, refreshNotesLock, releaseNotesLock } = useGame(id);
   const notesActions = useNotesActions({ updateNotes, claimNotesLock, refreshNotesLock, releaseNotesLock });
 
   return (
@@ -638,7 +629,6 @@ export const CharacterPlaybook = () => {
           playbook={playbook as PlaybookType}
           updateCharacterName={updateCharacterName}
           updateCharacterData={updateCharacterData}
-          adjustCharacterStats={adjustCharacterStats}
           setCrewNpcLink={setCrewNpcLink}
           createCrewNpc={createCrewNpc}
           createFollowerNpc={createFollowerNpc}

@@ -305,7 +305,7 @@ describe('readImportFile — rejections', () => {
 describe('readImportFile — success', () => {
   it('summarizes the payload for the confirm dialog', () => {
     const game = gameDoc({
-      characters: [character('char-1', 'Alder'), character('char-2', 'Bram')],
+      characters: [character('char-1', 'Alder'), { ...character('char-2', 'Bram'), playbook: 'heavy' }],
       diceRolls: [roll('r1'), roll('r2'), roll('r3')],
       steading: { size: 'village' },
     });
@@ -335,6 +335,9 @@ describe('readImportFile — success', () => {
 
   it('names the malformed character or roll before restore', () => {
     const check = (overrides: Record<string, unknown>) => readImportFile(JSON.stringify(envelopeFor(gameDoc(overrides))));
+    expect(check({ characters: [character('c1', 'Alder'), character('c2', 'Bram')] })).toMatchObject({
+      ok: false, error: expect.stringContaining('duplicate playbook'),
+    });
     expect(check({ characters: [character('c1', 'Alder'), { id: 'c2' }] })).toMatchObject({ ok: false, error: expect.stringContaining('character 2') });
     expect(check({ diceRolls: [roll('r1'), { id: 'r2' }] })).toMatchObject({ ok: false, error: expect.stringContaining('roll 2') });
     expect(check({ diceRolls: [roll('r1'), roll('r1')] })).toMatchObject({ ok: false, error: expect.stringContaining('duplicate ID') });
