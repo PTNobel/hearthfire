@@ -141,6 +141,8 @@ export const useTooltip = ({ side = 'top', tooltipId: externalId, portal = false
   }, [side, portal]);
 
   const hide = useCallback(() => {
+    // Mouse leave and blur can both fire before the first timeout expires.
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
     timeoutRef.current = setTimeout(() => setVisible(false), 100);
   }, []);
 

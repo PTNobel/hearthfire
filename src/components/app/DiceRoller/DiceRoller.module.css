@@ -11,6 +11,8 @@
   z-index: var(--z-floating);
   display: flex;
   align-items: flex-end;
+  /* The empty column above the tab overlaps controls on the sheet. */
+  pointer-events: none;
   /* Closed: shifted right by the panel's width so just the tab shows. */
   transform: translateX(var(--dice-panel-width));
 }
@@ -21,6 +23,7 @@
 
 .tab {
   composes: focusVisible from '@/components/ui/field.module.css';
+  pointer-events: auto;
   position: relative;
   /* Overlap the panel's left border so tab and panel read as one piece. */
   margin-right: -1px;
@@ -72,6 +75,7 @@
 }
 
 .open .panel {
+  pointer-events: auto;
   visibility: visible;
 }
 

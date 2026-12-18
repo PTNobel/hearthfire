@@ -1,6 +1,17 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useTooltip, type UseTooltipOptions } from '../useTooltip';
+
+it('cancels both leave and blur delays on unmount', () => {
+  vi.useFakeTimers();
+  try {
+    const { result, unmount } = renderHook(() => useTooltip());
+    result.current.anchorProps.onMouseLeave();
+    result.current.anchorProps.onBlur();
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.useRealTimers(); }
+});
 
 // Mirrors the constants in useTooltip.ts.
 const MARGIN = 8;
