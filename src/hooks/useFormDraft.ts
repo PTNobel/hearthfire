@@ -77,11 +77,13 @@ export const useFormDraft = <T>(scope: string, initial: T, active: boolean) => {
   }, [key, status]);
 
   const discard = useCallback(async (draftKey: string) => {
+    const offered = recoveries.find((draft) => draft.key === draftKey);
+    if (!offered) return;
     try {
-      await formDraft(draftKey, { remove: true });
+      await formDraft(draftKey, { remove: true, expected: offered.value });
       setRecoveries((drafts) => drafts.filter((draft) => draft.key !== draftKey));
-    } catch { setError('Could not discard this saved draft.'); }
-  }, []);
+    } catch { setError('Could not discard this draft. Reopen the form to check for newer changes.'); }
+  }, [recoveries]);
 
   return { value, change, base, recordId, recoveries, restore, discard, clear, error, saving };
 };

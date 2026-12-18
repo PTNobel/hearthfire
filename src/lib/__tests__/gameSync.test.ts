@@ -3,7 +3,7 @@ import { waitFor } from '@testing-library/react';
 import { firestoreMockModule, firestoreStore } from '@/test/firestoreMock';
 vi.mock('firebase/app', () => ({ initializeApp: () => ({}) }));
 vi.mock('firebase/firestore', () => firestoreMockModule());
-import { conflictReview, GameSync } from '../gameSync';
+import { conflictReview, continueGameSync, GameSync, getGameSync } from '../gameSync';
 import { changeQueue } from '../syncStorage';
 import { diffValues } from '../syncChanges';
 import { runTransaction } from 'firebase/firestore';
@@ -36,6 +36,90 @@ const roll = {
 const rollChange = diffValues(undefined, roll, ['diceRolls', { id: roll.id }]);
 
 describe('roll synchronization', () => {
+  const payable = {
+    ...base, characters: [{ id: 'c', name: 'C', playbook: 'heavy', level: 1, data: { statXp: '12' } }],
+    diceRolls: [roll],
+  };
+
+  it('cannot undo a paid modifier through a stale roll edit or by rebasing it', async () => {
+    firestoreStore.set('games/' + id, payable);
+    const store = await client();
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    await store.burnRoll('c', roll.id, 7, null);
+    const paid = { ...roll, burned: true, mod: 1, total: 8 };
+    await store.enqueue(payable, diffValues(paid, roll, ['diceRolls', { id: roll.id }]), 'Dice roll');
+    expect(store.getSnapshot().game?.diceRolls?.[0].burned).toBe(true);
+    await store.send();
+    expect(store.getSnapshot().queue.conflict).toBeDefined();
+    await store.resolveConflict(true);
+    await store.send();
+    expect(store.getSnapshot().queue.conflict).toBeDefined();
+    await store.resolveConflict(false);
+    await store.burnRoll('c', roll.id, 7, null);
+    expect(firestoreStore.get('games/' + id)).toMatchObject({
+      characters: [{ data: { statXp: '10' } }], diceRolls: [paid],
+    });
+  });
+
+  it('lets rolls pass a rejected assignment and sends its correction against the original baseline', async () => {
+    const store = await client();
+    await store.enqueue(base, diffValues('Original', 'Too long', ['notes', 'gm']), 'Notes', { notesKey: 'gm' });
+    vi.mocked(runTransaction).mockRejectedValueOnce({ code: 'invalid-argument' });
+    await send(store);
+    const failed = store.getSnapshot().queue.conflict!;
+    expect(failed.rejected).toBe(true);
+    await store.enqueue(base, rollChange, 'Dice roll');
+    await store.send();
+    expect(firestoreStore.get('games/' + id)?.diceRolls).toEqual([roll]);
+    expect(store.getSnapshot().queue.conflict?.id).toBe(failed.id);
+    await store.enqueue(base, diffValues('Too long', 'Short', ['notes', 'gm']), 'Notes', { notesKey: 'gm' });
+    await store.send();
+    expect(firestoreStore.get('games/' + id)?.notes).toEqual({ gm: 'Short' });
+    expect(store.getSnapshot().queue.conflict).toBeUndefined();
+    expect(firestoreStore.has(`games/${id}/writes/${failed.id}`)).toBe(false);
+  });
+
+  it('repairs the offline XP and roll on retry after a failed cache write', async () => {
+    firestoreStore.set('games/' + id, payable);
+    const store = await client();
+    await changeQueue(id, (q) => ({ ...q, cachedGame: payable }));
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => { throw new DOMException('Full', 'QuotaExceededError'); });
+    await store.burnRoll('c', roll.id, 7, null);
+    put.mockRestore();
+    expect(store.getSnapshot().storageError).toContain('XP was spent');
+    firestoreStore.emitCached('games/' + id, payable);
+    expect(store.getSnapshot().game?.diceRolls?.[0].burned).toBe(true);
+    await store.retry();
+    expect((await changeQueue(id)).cachedGame).toMatchObject({
+      characters: [{ data: { statXp: '10' } }], diceRolls: [{ burned: true, total: 8 }],
+    });
+    expect(store.getSnapshot().storageError).toBeNull();
+  });
+
+  it('can pay during an unrelated review but waits for disputed XP', async () => {
+    firestoreStore.set('games/' + id, payable);
+    const store = await client();
+    await store.enqueue(payable, diffValues('Old', 'Mine', ['name']), 'Name');
+    await send(store);
+    await store.burnRoll('c', roll.id, 7, null);
+    expect(store.getSnapshot().queue.conflict?.label).toBe('Name');
+    expect(firestoreStore.get('games/' + id)).toMatchObject({ diceRolls: [{ burned: true }] });
+    await store.enqueue(payable, diffValues('10', '8', ['characters', { id: 'c' }, 'data', 'statXp']), 'XP');
+    await expect(store.burnRoll('c', roll.id, 7, null)).rejects.toThrow(/Sync your character/);
+  });
+
+  it('resumes the pending send on returning home without reopening the game', async () => {
+    const store = getGameSync(id);
+    const leave = store.subscribe(() => {});
+    await waitFor(() => expect(store.getSnapshot().loading).toBe(false));
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    await store.enqueue(base, diffValues('Game', 'Renamed', ['name']), 'Name');
+    leave();
+    stops.push(continueGameSync(id)!);
+    await waitFor(() => expect(firestoreStore.get('games/' + id)?.name).toBe('Renamed'), { timeout: 3000 });
+  });
+
   it.each(['internal', 'cancelled', 'resource-exhausted'])('retries %s and keeps the diagnostic after recovery', async (code) => {
     const store = await client();
     await store.enqueue(base, rollChange, 'Dice roll');

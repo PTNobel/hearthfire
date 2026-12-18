@@ -8,6 +8,8 @@ import { toastModuleMock } from '@/test/toastMock';
 // otherwise risk hanging teardown).
 vi.mock('@/components/app', () => toastModuleMock());
 
+import { formDraft } from '@/lib/syncStorage';
+import { EMPTY_FORM, NPC_CONFIG } from '../npcData';
 import { SteadingNPCs } from '../SteadingNPCs';
 import type { GameSession, SteadingNPC, SteadingData } from '@/types';
 
@@ -41,6 +43,34 @@ const renderSection = (npcs: SteadingNPC[]) =>
   );
 
 describe('SteadingNPCs mutations', () => {
+  const draftKey = 'local:npc-' + NPC_CONFIG.residents.title + '-new:other-tab';
+  const saved = { base: EMPTY_FORM, value: { ...EMPTY_FORM, name: 'Original' }, at: 1, recordId: 'existing' };
+
+  it('does not replace an existing NPC with a recovered creation form', async () => {
+    await formDraft(draftKey, { value: { ...saved, value: { ...saved.value, name: 'Old name' } } });
+    renderSection([npc('existing', { notes: 'Newer', dead: true })]);
+    await userEvent.click(screen.getByRole('button', { name: /add npc/i }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Restore draft: Old name' }));
+    await userEvent.click(screen.getByRole('button', { name: /save npc/i }));
+    expect(await screen.findByText(/already added/i)).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+    await formDraft(draftKey, { remove: true });
+  });
+
+  it('does not discard a newer version of the offered draft, even with the same timestamp', async () => {
+    await formDraft(draftKey, { value: saved });
+    renderSection([]);
+    await userEvent.click(screen.getByRole('button', { name: /add npc/i }));
+    const offer = await screen.findByRole('button', { name: 'Restore draft: Original' });
+    const newer = { ...saved, value: { ...saved.value, name: 'Updated' } };
+    await formDraft(draftKey, { value: newer });
+    await userEvent.click(within(offer.parentElement!).getByRole('button', { name: 'Discard saved copy' }));
+    expect(await screen.findByText(/could not discard/i)).toBeInTheDocument();
+    expect(await formDraft(draftKey)).toEqual(newer);
+    await formDraft(draftKey, { remove: true, expected: newer });
+    expect(await formDraft(draftKey)).toBeUndefined();
+  });
+
   it('adds a new NPC via the modal and persists it to the residents array', async () => {
     renderSection([]);
 

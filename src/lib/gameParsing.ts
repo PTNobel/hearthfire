@@ -167,6 +167,20 @@ const parseNpcs = (v: unknown): SteadingNPC[] | undefined => {
   return (v as unknown[]).map(parseNpc).filter((n): n is SteadingNPC => n !== null);
 };
 
+const legacyImprovementId = (index: number) => `gm-imp-legacy-${index}`;
+
+// Give raw rows the same identities used by the display parser. Save all
+// missing IDs together on the first edit, before a deletion shifts positions.
+export const withImprovementIds = (raw: Record<string, unknown>) => {
+  const steading = raw.steading;
+  if (!isPlainObject(steading) || !Array.isArray(steading.gmImprovements)) return raw;
+  const rows: unknown[] = steading.gmImprovements;
+  if (!rows.some((row) => isPlainObject(row) && !isString(row.id))) return raw;
+  const gmImprovements = rows.map((row, i) => isPlainObject(row) && !isString(row.id)
+    ? { ...row, id: legacyImprovementId(i) } : row);
+  return { ...raw, steading: { ...steading, gmImprovements } };
+};
+
 const parseGmImprovement = (v: unknown, i: number): GmImprovement | null => {
   if (!isRecord(v)) return null;
   const r = v;
@@ -175,7 +189,7 @@ const parseGmImprovement = (v: unknown, i: number): GmImprovement | null => {
       !isBoolean(r.completed)) return null;
   const cat = r.category;
   return {
-    id: isString(r.id) ? r.id : `gm-imp-legacy-${i}`,
+    id: isString(r.id) ? r.id : legacyImprovementId(i),
     title: r.title,
     summary: r.summary,
     requirements: r.requirements,

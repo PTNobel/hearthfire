@@ -26,7 +26,7 @@ export interface UseGameResult {
   createFollowerNpc: (characterId: string, follower: FollowerData, npc: SteadingNPC) => Promise<void>;
   updateCrewNpc: (npcId: string, before: SteadingNpcForm, after: SteadingNpcForm) => Promise<void>;
   addCharacter: (character: Character) => Promise<void>;
-  removeCharacter: (characterId: string) => Promise<void>;
+  removeCharacter: (characterId: string, original?: Character) => Promise<void>;
   reorderCharacters: (characters: Character[], original?: Character[]) => Promise<void>;
   logRoll: (roll: LoggedRoll) => Promise<void>;
   updateNotes: (key: string, html: string) => Promise<void>;
@@ -60,10 +60,15 @@ export const useGame = (gameId: string): UseGameResult => {
     // Display parsing can supply harmless defaults (e.g. category: null).
     // When that displayed baseline is still current, compare the exact raw
     // value, including unknown fields, rather than writing those defaults back.
-    const changes = diffValues(before, after, path).map((change) =>
-      sameValue(change.before, readPath(game, change.path))
-        ? { ...change, before: readPath(raw, change.path) } : change)
-      .filter((change) => !sameValue(change.before, change.after));
+    const changes = diffValues(before, after, path).map((change) => {
+      const [root, section] = change.path;
+      const stored = readPath(raw, change.path);
+      // Both NPC editors display missing optional fields as empty values.
+      const emptyNpcField = root === 'steading' && (section === 'residents' || section === 'neighbors')
+        && stored === undefined && (change.before === '' || sameValue(change.before, []));
+      return emptyNpcField || sameValue(change.before, readPath(game, change.path))
+        ? { ...change, before: stored } : change;
+    }).filter((change) => !sameValue(change.before, change.after));
     await store.enqueue(raw, changes, label, extra);
   }, [store, raw, game]);
 
@@ -76,7 +81,8 @@ export const useGame = (gameId: string): UseGameResult => {
     const existing = game?.characters.find((c) => c.id === character.id);
     return edit(['characters', { id: character.id }], existing, existing ?? stripUndefined(character), 'Add character');
   }, [game, edit]);
-  const removeCharacter = useCallback((id: string) => edit(['characters', { id }], game?.characters.find((c) => c.id === id), undefined, 'Remove character'), [game, edit]);
+  const removeCharacter = useCallback((id: string, original?: Character) =>
+    edit(['characters', { id }], original ?? game?.characters.find((c) => c.id === id), undefined, 'Remove character'), [game, edit]);
   const reorderCharacters = useCallback((characters: Character[], original?: Character[]) =>
     edit([], undefined, undefined, 'Character order', {
       order: characters.map((c) => c.id), orderBefore: original?.map((c) => c.id),
@@ -187,15 +193,8 @@ export const useGame = (gameId: string): UseGameResult => {
     const section = game?.steading?.residents?.some((npc) => npc.id === npcId) ? 'residents'
       : game?.steading?.neighbors?.some((npc) => npc.id === npcId) ? 'neighbors' : null;
     if (!section) return Promise.reject(new Error('This Steading NPC no longer exists.'));
-    if (!raw) return Promise.reject(new Error('Load this game before editing.'));
-    // The NPC form displays absent optional fields as empty strings/arrays.
-    // Compare changed fields with their stored baseline, without writing
-    // untouched form defaults or treating a first edit as a competing change.
-    const changes = diffValues(before, after, ['steading', section, { id: npcId }]).map((change) =>
-      readPath(raw, change.path) === undefined && (change.before === '' || sameValue(change.before, []))
-        ? { ...change, before: undefined } : change);
-    return store.enqueue(raw, changes, 'NPC details');
-  }, [game, raw, store]);
+    return edit(['steading', section, { id: npcId }], before, after, 'NPC details');
+  }, [game, edit]);
 
   const logRoll = useCallback((roll: LoggedRoll) => {
     const existing = game?.diceRolls?.find((r) => r.id === roll.id);

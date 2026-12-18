@@ -323,14 +323,22 @@ const CharacterSheet = ({
     try {
       await getGameSync(id).burnRoll(character.id, `${character.id}-${rollId}`, total, band);
     } catch (error) {
+      if (getGameSync(id).getSnapshot().game?.diceRolls?.some((r) =>
+        r.id === `${character.id}-${rollId}` && r.burned && r.total === total + 1)) return;
       toast?.addToast(error instanceof Error ? error.message : 'Could not burn XP.', 'error');
       throw error;
     }
   }, [id, character.id, toast]);
   const burnAvailable = canBurnBrightly({ ...character.data, statLevel: String(getCharacterLevel(character)) });
   const rollContextValue = useMemo(
-    () => ({ data: character.data, onRoll: handleRoll, burn: { available: burnAvailable, onBurn } }),
-    [character.data, handleRoll, burnAvailable, onBurn],
+    () => ({
+      data: character.data, onRoll: handleRoll,
+      burn: {
+        available: burnAvailable, onBurn,
+        isPaid: (rollId: string) => game.diceRolls?.some((r) => r.id === `${character.id}-${rollId}` && r.burned) ?? false,
+      },
+    }),
+    [character.data, character.id, game.diceRolls, handleRoll, burnAvailable, onBurn],
   );
 
   const handleSaveCharacterData = useCallback(

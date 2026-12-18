@@ -57,6 +57,54 @@ const syncWrite = async (accepted: Promise<void>) => {
 const renderGame = () => renderHook(() => useGame('g1'));
 
 describe('useGame mutations', () => {
+  it('checks character removal against the sheet shown when confirmation opened', async () => {
+    const initial = { name: 'Test', createdAt: 0, characters: [char('a')] };
+    firestoreStore.set(GAME_PATH, initial);
+    const { result } = renderGame();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const original = result.current.game!.characters[0];
+    const newer = char('a', { name: 'Renamed' });
+    act(() => firestoreStore.set(GAME_PATH, { ...initial, characters: [newer] }));
+    await waitFor(() => expect(result.current.game?.characters[0].name).toBe('Renamed'));
+    await act(async () => {
+      await result.current.removeCharacter('a', original);
+      await getGameSync('g1').send();
+    });
+    expect((await changeQueue('g1')).conflict?.label).toBe('Remove character');
+    expect(firestoreStore.get(GAME_PATH)?.characters).toEqual([newer]);
+  });
+
+  it('accepts first edits to missing optional fields from the Steading NPC form', async () => {
+    const npc = { id: 'n', name: 'Mara' };
+    firestoreStore.set(GAME_PATH, { name: '', createdAt: 0, characters: [], steading: { residents: [npc] } });
+    const { result } = renderGame();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const before = { ...npc, notes: '', traits: [], occupation: '', pronouns: '', relationships: [] };
+    const patch = { notes: 'Met today', traits: ['Brave'], occupation: 'Smith', pronouns: 'she' };
+    await act(async () => {
+      await syncWrite(result.current.updateSteading({ residents: [{ ...before, ...patch }] }, { residents: [before] }));
+    });
+    expect(firestoreStore.get(GAME_PATH)?.steading).toEqual({ residents: [{ ...npc, ...patch }] });
+  });
+
+  it('persists legacy improvement IDs before deletion shifts another row', async () => {
+    const road = { title: 'Road', summary: '', requirements: '', effects: '', completed: false };
+    const wall = { ...road, title: 'Wall', hidden: 42 };
+    firestoreStore.set(GAME_PATH, { name: '', createdAt: 0, characters: [], steading: { gmImprovements: [road, wall] } });
+    const { result } = renderGame();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const [first, second] = result.current.game!.steading!.gmImprovements!;
+    await act(async () => {
+      await syncWrite(result.current.updateSteading({ gmImprovements: [], removedGmImprovementIds: [first.id] }));
+    });
+    await act(async () => {
+      await syncWrite(result.current.updateSteading({ gmImprovements: [{ ...second, completed: true }] }));
+    });
+    expect(firestoreStore.get(GAME_PATH)?.steading).toEqual({
+      gmImprovements: [{ ...wall, id: second.id, completed: true }],
+    });
+  });
+
   it('still preserves a real competing NPC notes edit for review', async () => {
     firestoreStore.set(GAME_PATH, { name: 'Test', createdAt: 0, characters: [], steading: { residents: [{ id: 'npc-1', name: 'Mara', notes: 'Other editor' }] } });
     const { result } = renderGame();
